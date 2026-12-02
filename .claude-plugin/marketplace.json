@@ -87,10 +87,10 @@
       }
     },
     {
-      "name": "rodney",
-      "description": "Drive Chrome from the shell with the rodney CLI: pages, clicks, waits, JS, asserts, screenshots.",
+      "name": "agent-browser",
+      "description": "Drive Chrome from the shell with Vercel agent-browser: house rules on top of its own guide (sessions, timeouts, close, sandbox).",
       "version": "1.0.0",
-      "source": "./plugins/rodney",
+      "source": "./plugins/agent-browser",
       "category": "productivity",
       "author": {
         "name": "Devon Jones"
