@@ -13,7 +13,7 @@ description: |
 
 [agent-browser](https://github.com/vercel-labs/agent-browser) keeps a browser
 running in a background daemon per session, so one session spans many Bash
-calls. It replaces rodney here.
+calls.
 
 **First, load its own guide**, which matches the installed version:
 
@@ -21,16 +21,14 @@ calls. It replaces rodney here.
 agent-browser skills get core
 ```
 
-It covers the snapshot-and-ref loop, waits, forms, logins, tabs and
-troubleshooting. Load its references (`--ref commands`, `--ref authentication`,
-and so on) only when you need them. The rules below are this house's additions;
+Load its references (`--ref commands`, `--ref authentication`, and so on)
+only when you need them. The rules below are this house's additions;
 where they differ from the guide, follow these.
 
 If it isn't installed: `brew install agent-browser`, then `agent-browser
 install` (downloads Chrome for Testing into `~/.agent-browser`). If `open`
-warns that Chrome is behind the stable release, tell the user and suggest
-`agent-browser install`. Chrome for Testing can trail stable by a few days,
-so that command may report it's already current.
+warns Chrome is behind stable, tell the user; `agent-browser install` may
+report it's already current.
 
 ## House rules
 
