@@ -1,0 +1,8 @@
+{
+  "name": "agent-browser",
+  "description": "Drive Chrome from the shell with Vercel agent-browser: house rules on top of its own guide (sessions, timeouts, close, sandbox).",
+  "version": "1.0.0",
+  "author": {
+    "name": "Devon Jones"
+  }
+}
