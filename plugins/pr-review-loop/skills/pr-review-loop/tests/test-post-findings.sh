@@ -183,7 +183,7 @@ check "both P3 findings are back in the store" \
 echo "=== a rejected review falls back, and failures stay recorded ==="
 repo; seed; FAKE_REVIEW_FAIL=1 FAKE_FAIL_PATH=b.py FAKE_ISSUE_FAIL=1 run 42
 check "exits non-zero when a thread fails" '[[ $RC -ne 0 ]]'
-check "every thread was attempted, b.py on its line and its file" '[[ "$(wc -l < "$T/comments.jsonl")" == 4 ]]'
+check "every thread was attempted, b.py on its line and its file" '[[ "$(wc -l < "$T/comments.jsonl")" -eq 4 ]]'
 run 42 --check; check "--check still fails" '[[ $RC -eq 1 ]]'
 check "only the failed finding is back in the store" \
   '[[ "$(cat "$T/r/.git/pr-review-loop/findings-42.jsonl" | jq -r .file)" == b.py ]]'
@@ -248,11 +248,11 @@ check "an empty stdin body is refused" '[[ $rc -ne 0 ]]'
 echo "=== the same body under another label is refused, naming the first ==="
 repo; open 42; rec 42 a.py 3 error-handling-reviewer P2 "swallows the exit code"
 set +e; E=$(cd "$T/r" && bash "$RECORD" 42 bot.py 9 llm-output-reviewer P2 "swallows the exit code" 2>&1 >/dev/null); rc=$?; set -e
-check "refused" '[[ $rc -ne 0 && "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" == 1 ]]'
+check "refused" '[[ $rc -ne 0 && "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" -eq 1 ]]'
 check "names the earlier record" '[[ "$E" == *"P2 from error-handling-reviewer at a.py:3"* ]]'
 (cd "$T/r" && bash "$RECORD" 42 b.py 9 error-handling-reviewer P2 "swallows the exit code" >/dev/null)
-check "the same agent may repeat a body at another line" '[[ "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" == 2 ]]'
+check "the same agent may repeat a body at another line" '[[ "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" -eq 2 ]]'
 set +e; O=$(cd "$T/r" && bash "$RECORD" 42 b.py 9 error-handling-reviewer P2 "swallows the exit code" 2>&1); rc=$?; set -e
-check "a retry at the same line exits 0 and records nothing" '[[ $rc -eq 0 && "$O" == *"nothing to do"* && "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" == 2 ]]'
+check "a retry at the same line exits 0 and records nothing" '[[ $rc -eq 0 && "$O" == *"nothing to do"* && "$(wc -l < "$T/r/.git/pr-review-loop/findings-42.jsonl")" -eq 2 ]]'
 
 echo ""; echo "Passed: $PASSED  Failed: $FAILED"; [[ "$FAILED" -eq 0 ]]

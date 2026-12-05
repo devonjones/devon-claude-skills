@@ -28,7 +28,7 @@ fi
 echo "== $(basename "$FILE")"
 
 if [[ "$FOLLOW" == true ]]; then src=(tail -n +1 -F "$FILE"); else src=(cat "$FILE"); fi
-"${src[@]}" 2>/dev/null | jq -nRr --unbuffered '
+${src[@]+"${src[@]}"} 2>/dev/null | jq -nRr --unbuffered '
   def short($n): tostring | gsub("\\s+"; " ") | if length > $n then .[0:$n] + "…" else . end;
   def k: if . >= 1000000 then "\(. / 100000 | round / 10)M" elif . >= 1000 then "\(. / 1000 | round)K" else tostring end;
   def clock($s): "[\($s | floor | tostring | " " * (4 - length) + .)s]";

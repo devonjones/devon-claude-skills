@@ -1806,6 +1806,7 @@ When detected, the script suggests:
 | `detect-language.sh [--repo-root <path>]` | Scan repo for language manifests (go.mod, pyproject.toml, etc.); emits `[{language, subtree, manifest}, ...]`. Deterministic; called by discover-agents.sh |
 | `install-template.sh [--repo-root <path>] <lang>:<subtree> [...]` | Install language packs into `<subtree>/.reviewers/`, their starters and a merged `config.json` into the root `.reviewers/`. Transactional: writes nothing if any file exists or the repo is still on `AGENT-REVIEWERS.md` |
 | `_load_defaults.sh` | Internal helper: load native default subagents from `plugins/pr-review-loop/agents/` |
+| `_portable.sh` | Internal helper: `lock_fd`, `run_timeout`, `file_mtime`; the real `flock`, `timeout` and GNU `stat` where installed, Perl or BSD `stat` on stock macOS |
 | `_parse_configuration.sh <AGENT-REVIEWERS.md>` | Internal helper: parse the `# Configuration` JSON block; validates required `reason` in `overlap_acknowledged` |
 
 ## Permission Setup
@@ -1833,6 +1834,8 @@ Bash(scripts/pi-watch.sh:*)
 ```
 
 ## Prerequisites
+
+The scripts run on Linux and on stock macOS (bash 3.2, BSD tools).
 
 - `gh` CLI authenticated
 - `jq` - JSON processor for parsing GitHub API responses

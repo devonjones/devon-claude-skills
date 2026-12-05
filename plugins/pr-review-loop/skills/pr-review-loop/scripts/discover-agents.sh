@@ -138,7 +138,7 @@ done <<< "$CHANGED_FILES"
 UNIQUE_DIRS=()
 while IFS= read -r d; do
     [[ -n "$d" ]] && UNIQUE_DIRS+=("$d")
-done < <(printf '%s\n' "${DIRS[@]}" | sort -u)
+done < <(printf '%s\n' ${DIRS[@]+"${DIRS[@]}"} | sort -u)
 
 # For each directory, walk up to repo root collecting AGENT-REVIEWERS.md paths
 AGENT_FILES=()
@@ -158,7 +158,7 @@ fi
 # The root .reviewers/ applies to every diff, empty or all-generated included.
 REVIEWER_DIRS=()
 [[ -d "$REPO_ROOT/.reviewers" ]] && { REVIEWER_DIRS+=("$REPO_ROOT/./.reviewers"); _mark "$REPO_ROOT/./.reviewers"; }
-for dir in "${UNIQUE_DIRS[@]}"; do
+for dir in ${UNIQUE_DIRS[@]+"${UNIQUE_DIRS[@]}"}; do
     current="$dir"
     while true; do
         agent_file="$REPO_ROOT/$current/AGENT-REVIEWERS.md"
@@ -287,7 +287,7 @@ parse_agent_file() {
 ALL_SECTIONS=""
 if [[ ${#AGENT_FILES[@]} -gt 0 ]]; then
     ALL_SECTIONS=$(
-        for file in "${AGENT_FILES[@]}"; do
+        for file in ${AGENT_FILES[@]+"${AGENT_FILES[@]}"}; do
             parse_agent_file "$file"
         done
     )
@@ -322,7 +322,7 @@ fi
 # which is all the orchestrator reads to decide whether to spawn it.
 # .reviewers/README.md is context for the orchestrator, like a # Guidelines H1.
 REVIEWER_HEADER_LINES=12
-for rdir in "${REVIEWER_DIRS[@]}"; do
+for rdir in ${REVIEWER_DIRS[@]+"${REVIEWER_DIRS[@]}"}; do
     rel_dir="${rdir#$REPO_ROOT/}"; rel_dir="${rel_dir#./}"
     base="$(dirname "$rel_dir")"
     [[ "$base" == "." ]] && scope="/" || scope="/$base/"
@@ -463,7 +463,7 @@ fi
 # Detection is fence-aware: a `# Configuration` inside a fenced example in an
 # agent body is content, not a heading, and shouldn't trigger the warning.
 ROOT_AGENT_REVIEWERS_CANON="$(realpath "$ROOT_AGENT_REVIEWERS" 2>/dev/null || echo "$ROOT_AGENT_REVIEWERS")"
-for f in "${AGENT_FILES[@]}"; do
+for f in ${AGENT_FILES[@]+"${AGENT_FILES[@]}"}; do
     f_canon="$(realpath "$f" 2>/dev/null || echo "$f")"
     [[ "$f_canon" == "$ROOT_AGENT_REVIEWERS_CANON" ]] && continue
     if awk '
