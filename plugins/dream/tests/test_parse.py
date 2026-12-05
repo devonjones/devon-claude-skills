@@ -100,6 +100,9 @@ def test_relayed_and_background_notices_are_not_human_turns(session_jsonl):
         _user("Stop hook feedback: keep going"),
         _user("From modules (pfsrd2): PR #8 merged, please pull"),
         _user("[From hades mission-control, per Devon] pull main"),
+        _user("[from seestar] WAIT started on the mount"),
+        _user('<channel source="plugin:fleetmail-channel:fleetmail-channel" from="skills-ares" id="316">'
+              'New fleetmail #316 from skills-ares</channel>'),
         _user("From mission-control on valid: done"),
         _user("[Cross-session idle notice] skills is idle"),
         _user("From skills-athena, per Devon: pull main"),
