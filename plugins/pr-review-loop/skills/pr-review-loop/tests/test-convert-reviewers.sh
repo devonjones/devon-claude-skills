@@ -183,7 +183,8 @@ set +e; python3 "$CONVERT" starters --into "$T/s" silent-failure-hunter >/dev/nu
 check "refuses to overwrite a starter" '[[ $rc -ne 0 ]]'
 
 echo "=== a wrapped header line stops where its text does ==="
-BAD="$(python3 - "$CONVERT" <<'PYEOF'
+# Read first: bash 3.2 can't parse a heredoc with backticks inside $( ).
+read -r -d '' PY_BAD <<'PYEOF' || true
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("c", sys.argv[1]); c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 cases = {  # body after "**Checks:** a thing" -> the line that must stay in the body
@@ -212,11 +213,12 @@ if body not in c.render("r", "x\n" + body):
 if c.contents("### S\n1. **Name (detail)** z\n2. **Other** y") != "S: Name; Other":
     print("title cut at ' ('")
 PYEOF
-)"
+BAD="$(python3 -c "$PY_BAD" "$CONVERT")"
 check "every stop condition holds, and only the header is joined" '[[ -z "$BAD" ]]' || echo "$BAD"
 
 echo "=== every shipped template names all its sections and items ==="
-STALE="$(python3 - "$CONVERT" "$SCRIPT_DIR/../../../agent-reviewer-templates" <<'PYEOF'
+# Read first: bash 3.2 can't parse a heredoc with backticks inside $( ).
+read -r -d '' PY_STALE <<'PYEOF' || true
 import importlib.util, pathlib, sys
 spec = importlib.util.spec_from_file_location("c", sys.argv[1]); c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 for f in sorted(pathlib.Path(sys.argv[2]).glob("*/*.md")):
@@ -228,7 +230,7 @@ for f in sorted(pathlib.Path(sys.argv[2]).glob("*/*.md")):
     if want != have:
         print(f.relative_to(sys.argv[2]))
 PYEOF
-)"
+STALE="$(python3 -c "$PY_STALE" "$CONVERT" "$SCRIPT_DIR/../../../agent-reviewer-templates")"
 check "every template's Contents line matches its sections" '[[ -z "$STALE" ]]' || echo "$STALE"
 
 echo ""; echo "Passed: $PASSED  Failed: $FAILED"; [[ "$FAILED" -eq 0 ]]

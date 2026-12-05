@@ -41,7 +41,7 @@ case "$args" in
         echo '{"id":1}' ;;
     *check-runs*)
         [[ -n "${STUB_RUNS_FAIL:-}" ]] && { echo "$STUB_RUNS_FAIL" >&2; exit 1; }
-        echo "${STUB_RUNS:-{\"check_runs\":[]\}}" ;;
+        none='{"check_runs":[]}'; echo "${STUB_RUNS:-$none}" ;;
     *check-suites*) echo '{"check_suites":[]}' ;;
     *addPullRequestReviewComment*)
         [[ -n "${STUB_GQL_REPLY_FAIL:-}" ]] && { echo "$STUB_GQL_REPLY_FAIL" >&2; exit 1; }

@@ -266,22 +266,22 @@ run_eval() {
     [[ -s "$dir/commits.txt" ]] || { echo "Error: no commits with real findings${FILES:+ matching $FILES}" >&2; exit 1; }
     local pr sha pids=()
     while read -r pr sha; do prior_file "$agent" "$pr" "$sha"; grade "$agent" "$sha" & pids+=($!); done < "$dir/commits.txt"
-    wait_all "${pids[@]}" || { echo "Error: grading failed; rerun to retry (finished grades are kept)" >&2; exit 1; }
-    echo "Replaying $(wc -l < "$dir/commits.txt") commits on ${all_models[*]}" >&2
-    for m in "${all_models[@]}"; do replay_model "$agent" "$m" "$dir/commits.txt" & done
+    wait_all ${pids[@]+"${pids[@]}"} || { echo "Error: grading failed; rerun to retry (finished grades are kept)" >&2; exit 1; }
+    echo "Replaying $(( $(wc -l < "$dir/commits.txt") )) commits on ${all_models[*]}" >&2
+    for m in ${all_models[@]+"${all_models[@]}"}; do replay_model "$agent" "$m" "$dir/commits.txt" & done
     wait
     local f
     while read -r _ sha; do   # one commit's judgements at a time
         pids=()
-        for m in "${all_models[@]}"; do
+        for m in ${all_models[@]+"${all_models[@]}"}; do
             f="$dir/replays/${sha:0:12}__${m//\//_}.json"
             judge "$agent" "$f" "$sha" & pids+=($!)
         done
-        wait_all "${pids[@]}" || { echo "Error: judging failed; rerun to retry (finished judgements are kept)" >&2; exit 1; }
+        wait_all ${pids[@]+"${pids[@]}"} || { echo "Error: judging failed; rerun to retry (finished judgements are kept)" >&2; exit 1; }
     done < "$dir/commits.txt"
 
     local scores
-    scores="$(score "$agent" "${all_models[@]}")"
+    scores="$(score "$agent" ${all_models[@]+"${all_models[@]}"})"
     jq -n --arg agent "$agent" --arg baseline "$baseline" --argjson s "$scores" '
         ($s | map(select(.model == $baseline)) | first) as $b |
         ($s | map(.material_total) | max // 0) as $n |
@@ -333,7 +333,7 @@ assign() {
                  | sort_by([(if .billing == "plan" then 0 else 1 end), (.usd_per_review // 1e9), -(.catch // 0)])
                  | unique_by(.subscription) | map(.model)) + ["claude"]
               | map(entry) | reduce .[] as $e ([]; if index($e) then . else . + [$e] end)))
-      | {pi: {agents: .agents}, projected_tokens_per_round_by_subscription: .load}' "${results[@]}"
+      | {pi: {agents: .agents}, projected_tokens_per_round_by_subscription: .load}' ${results[@]+"${results[@]}"}
 }
 assign_user() {
     local f="${PR_REVIEW_LOOP_MODELS:-$HOME/.config/pr-review-loop/models.json}" block
@@ -341,7 +341,8 @@ assign_user() {
     jq -e '.pi.agents | length > 0' <<<"$block" >/dev/null \
         || { echo "Error: no evaluated agent has a passing model; $f left unchanged" >&2; exit 1; }
     mkdir -p "$(dirname "$f")"
-    f="$(readlink -f "$f")"   # a dotfiles symlink stays a symlink
+    # A dotfiles symlink stays a symlink. BSD readlink -f fails on a missing file.
+    [[ -e "$f" || -L "$f" ]] && f="$(readlink -f "$f")"
     [[ -e "$f" ]] || echo '{}' > "$f"
     jq -s --argjson b "$block" 'if length == 0 then {} elif length == 1 then .[0] else error("several JSON values") end
         | .agents = ((.agents // {}) + $b.pi.agents)' "$f" > "$f.$$" \

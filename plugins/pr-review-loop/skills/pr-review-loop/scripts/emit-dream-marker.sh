@@ -78,7 +78,7 @@ _emit() {
   done
 
   local line
-  line="$(jq -cn "${jqargs[@]}" '$ARGS.named' 2>/dev/null)" \
+  line="$(jq -cn ${jqargs[@]+"${jqargs[@]}"} '$ARGS.named' 2>/dev/null)" \
     || { _warn "marker dropped: could not build the record"; return 0; }
   { printf '%s\n' "$line" >> "$dir/pr-review-loop.jsonl"; } 2>/dev/null \
     || _warn "marker dropped: cannot write $dir/pr-review-loop.jsonl"

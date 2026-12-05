@@ -10,6 +10,7 @@
 # Usage: tests/test-pi-review.sh
 
 set -euo pipefail
+sedi() { sed -i.bak "$@" && rm -f "${@: -1}.bak"; }   # GNU and BSD sed differ on bare -i
 export PR_REVIEW_LOOP_MODELS=/nonexistent   # no real ~/.config/pr-review-loop/models.json
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PI_REVIEW="$SCRIPT_DIR/../scripts/pi-review.sh"
@@ -186,7 +187,7 @@ run pi-agent
 says zai/glm-5.1 "$(report "$EMPTY")"
 run pi-agent
 [[ "$(ran)" == "google/gemini-2.5-flash" ]] && ok "next run skips zai without calling it" || bad "ran: $(ran)"
-touch -d '2 hours ago' "$T/cache/exhausted/zai"
+perl -e 'utime(time - 7200, time - 7200, $ARGV[0])' "$T/cache/exhausted/zai"   # touch -d is GNU-only
 run pi-agent
 [[ "$(ran)" == "zai/glm-5.1" ]] && ok "after the TTL zai is tried again" || bad "ran: $(ran)"
 rm -rf "$T/cache"
@@ -196,7 +197,7 @@ week(){ jq -nc --argjson p "$1" --argjson d "$2" '{data: {limits: [
     {unit: 3, number: 5, percentage: 0},
     {unit: 6, number: 1, percentage: $p, nextResetTime: ((now + $d * 86400) * 1000 | floor)}]}}'; }
 # chain <json list>: pi-agent's chain, edited in place so later seds still match.
-chain(){ local c; c="$(jq -c . <<<"$1" | sed 's/,/, /g')"; (cd "$REPO" && sed -i "s|\"pi-agent\": \[[^]]*\]|\"pi-agent\": ${c}|" AGENT-REVIEWERS.md); rm -rf "$T/cache/quota"; }
+chain(){ local c; c="$(jq -c . <<<"$1" | sed 's/,/, /g')"; (cd "$REPO" && sedi "s|\"pi-agent\": \[[^]]*\]|\"pi-agent\": ${c}|" AGENT-REVIEWERS.md); rm -rf "$T/cache/quota"; }
 says zai/glm-5.1 "$(report "$EMPTY")"; says google/gemini-2.5-flash "$(report "$EMPTY")"
 FAKE_ZAI_QUOTA="$(week 95 3)" run pi-agent
 [[ "$RC" -eq 0 && "$(ran)" == "google/gemini-2.5-flash" ]] && ok "95% used with 3 days left: zai goes behind gemini" || bad "rc=$RC ran=$(ran) out=$OUT"
@@ -244,7 +245,7 @@ FAKE_BL="$(month 50 25)" run pi-agent
 [[ "$(ran)" == "qwen-token-plan/qwen3.8-max" ]] && grep -q 'implausible qwen-token-plan quota reading' "$T/err" \
     && ok "a percent where a ratio belongs is ignored with a warning" || bad "ran: $(ran) err: $(cat "$T/err")"
 chain '["google/gemini-2.5-flash", "qwen-token-plan/qwen3.8-max"]'
-NOBL="$(tr ':' '\n' <<<"$PATH" | while read -r d; do [[ -x "$d/bl" ]] || echo "$d"; done | paste -sd:)"
+NOBL="$(tr ':' '\n' <<<"$PATH" | while read -r d; do [[ -x "$d/bl" ]] || echo "$d"; done | paste -sd: -)"
 mv -f "$T/bin/bl" "$T/bin/bl.off"
 PATH="$NOBL" run pi-agent
 mv -f "$T/bin/bl.off" "$T/bin/bl"
@@ -302,7 +303,7 @@ echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","u
 PI
 chmod +x "$T/bin/pi"
 # The env-scrubbing subshell drops HOST_ENV_SEEN too, so bake the paths into the fake.
-sed -i "s|\$HOST_ENV_SEEN|$T/host-env|g; s|\$HOST_ARGS_SEEN|$T/host-args|g" "$T/bin/pi"
+sedi "s|\$HOST_ENV_SEEN|$T/host-env|g; s|\$HOST_ARGS_SEEN|$T/host-args|g" "$T/bin/pi"
 SECRET_SHOULD_NOT_PASS=x PI_REVIEW_SANDBOX=host run pi-agent --model zai/glm-5.1
 [[ "$RC" -eq 0 && ! -s "$T/docker.log" ]] && ok "host mode runs pi directly, no docker" || bad "rc=$RC err=$(tail -2 "$T/err")"
 grep -qx 'ZAI_API_KEY' "$T/host-env" && grep -qx 'PI_REVIEW_OUT' "$T/host-env" && ! grep -q -e SECRET_SHOULD_NOT_PASS -e GEMINI_API_KEY -e GH_LOG "$T/host-env" \
@@ -443,21 +444,21 @@ cfgerr(){ printf '# Configuration\n\n```json\n%s\n```\n' "$1" > "$T/cfg.md"; bas
 [[ "$(cfgerr '{"pi": 5}')" == *"must be an object (got number)"* ]] && ok "non-object pi rejected by its guard" || bad "msg: $(cfgerr '{"pi": 5}')"
 [[ "$(cfgerr '{"pi": {"all": "yes", "model": "a/b"}}')" == *".all must be a boolean"* ]] && ok "non-boolean .all rejected by its guard" || bad "msg: $(cfgerr '{"pi": {"all": "yes"}}')"
 [[ "$(cfgerr '{"pi": {"agents": ["a/b"]}}')" == *".agents must be an object"* ]] && ok "non-object .agents rejected by its guard" || bad "msg: $(cfgerr '{"pi": {"agents": ["a/b"]}}')"
-ROUTE="$(cd "$REPO" && sed -i 's/"agents": {"pi-agent"/"all": true, "agents": {"claude-agent": false, "pi-agent"/' AGENT-REVIEWERS.md \
+ROUTE="$(cd "$REPO" && sedi 's/"agents": {"pi-agent"/"all": true, "agents": {"claude-agent": false, "pi-agent"/' AGENT-REVIEWERS.md \
     && PR_REVIEW_LOOP_TEST_CHANGED_FILES=src/a.py bash "$SCRIPT_DIR/../scripts/discover-agents.sh" 0 2>/dev/null \
     | jq -c '[.agents[] | {name, engine, pi_models}] | sort_by(.name)')"
 [[ "$ROUTE" == '[{"name":"claude-agent","engine":"claude","pi_models":null},{"name":"fallback-agent","engine":"pi","pi_models":["zai/glm-5.1","claude"]},{"name":"pi-agent","engine":"pi","pi_models":["zai/glm-5.1","google/gemini-2.5-flash"]}]' ]] \
     && ok "chains pass through; an explicit false keeps an agent on claude" || bad "routing: $ROUTE"
-ROUTE="$(cd "$REPO" && sed -i 's/"fallback-agent": \["zai\/glm-5.1", "claude"\]/"fallback-agent": ["claude", "zai\/glm-5.1"]/' AGENT-REVIEWERS.md \
+ROUTE="$(cd "$REPO" && sedi 's/"fallback-agent": \["zai\/glm-5.1", "claude"\]/"fallback-agent": ["claude", "zai\/glm-5.1"]/' AGENT-REVIEWERS.md \
     && PR_REVIEW_LOOP_TEST_CHANGED_FILES=src/a.py bash "$SCRIPT_DIR/../scripts/discover-agents.sh" 0 2>/dev/null \
     | jq -r '.agents[] | select(.name == "fallback-agent") | .engine')"
 [[ "$ROUTE" == claude ]] && ok "a chain starting with claude is a Claude agent" || bad "engine: $ROUTE"
-ROUTE="$(cd "$REPO" && sed -i 's/"fallback-agent": \["claude",/"fallback-agent": ["claude:haiku",/' AGENT-REVIEWERS.md \
+ROUTE="$(cd "$REPO" && sedi 's/"fallback-agent": \["claude",/"fallback-agent": ["claude:haiku",/' AGENT-REVIEWERS.md \
     && PR_REVIEW_LOOP_TEST_CHANGED_FILES=src/a.py bash "$SCRIPT_DIR/../scripts/discover-agents.sh" 0 2>/dev/null \
     | jq -c '.agents[] | select(.name == "fallback-agent") | {engine, model}')"
 [[ "$ROUTE" == '{"engine":"claude","model":"haiku"}' ]] && ok "claude:haiku first -> a Claude agent on haiku" || bad "got: $ROUTE"
 says zai/glm-5.1 "$(report "$EMPTY")"
-(cd "$REPO" && sed -i 's/"fallback-agent": \["claude:haiku", "zai\/glm-5.1"\]/"fallback-agent": ["zai\/glm-5.1", "claude:sonnet"]/' AGENT-REVIEWERS.md)
+(cd "$REPO" && sedi 's/"fallback-agent": \["claude:haiku", "zai\/glm-5.1"\]/"fallback-agent": ["zai\/glm-5.1", "claude:sonnet"]/' AGENT-REVIEWERS.md)
 fails zai/glm-5.1 "503 unavailable"
 run fallback-agent
 [[ "$RC" -eq 5 ]] && jq -e '.model == "sonnet"' <<<"$OUT" >/dev/null && ok "falling to claude:sonnet names sonnet" || bad "rc=$RC out=$OUT"

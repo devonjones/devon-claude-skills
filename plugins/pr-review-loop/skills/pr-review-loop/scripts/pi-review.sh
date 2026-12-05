@@ -88,6 +88,8 @@ done
 [[ -z "$PRIOR" || ( "$REPLAY" == true && -r "$PRIOR" ) ]] || { echo "Error: --prior needs --replay and a readable file" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=_portable.sh
+source "$SCRIPT_DIR/_portable.sh"
 DEFAULT_IMAGE="pr-review-loop-pi:0.73.1"
 IMAGE="${PI_REVIEW_IMAGE:-$DEFAULT_IMAGE}"
 TIMEOUT="${PI_REVIEW_TIMEOUT:-3600}"
@@ -161,7 +163,7 @@ qwen_pace() {
 plan_pace() {
     local reader out f="$QUOTA_DIR/$1.json"
     case "$1" in zai) reader=zai_pace ;; qwen-token-plan) reader=qwen_pace ;; *) echo '{}'; return ;; esac
-    if [[ ! -s "$f" ]] || (( $(date +%s) - $(stat -c %Y "$f") > 300 )); then
+    if [[ ! -s "$f" ]] || (( $(date +%s) - $(file_mtime "$f") > 300 )); then
         mkdir -p "$QUOTA_DIR"
         out="$("$reader")" && jq -e 'has("used") and has("elapsed")' <<<"$out" >/dev/null 2>&1 || out='{}'
         # A unit change upstream (seconds for ms, percent for ratio) would sort a plan to one end forever.
@@ -191,10 +193,10 @@ if [[ -n "$MODEL_ARG" ]]; then
 else
     [[ "$(jq -r .engine <<<"$AGENT_JSON")" == "pi" ]] \
         || { echo "Error: agent '$AGENT' is not configured for the pi engine (# Configuration .pi)" >&2; exit 1; }
-    mapfile -t CHAIN < <(jq -r '.pi_models[]' <<<"$AGENT_JSON")
-    PACED="$(pace_chain "${CHAIN[@]}")"
-    [[ "$PACED" == "$(printf '%s\n' "${CHAIN[@]}")" ]] || echo "Plan pacing reordered the chain: $(paste -sd' ' <<<"$PACED")" >&2
-    mapfile -t CHAIN <<<"$PACED"
+    CHAIN=(); while IFS= read -r m; do CHAIN+=("$m"); done < <(jq -r '.pi_models[]' <<<"$AGENT_JSON")
+    PACED="$(pace_chain ${CHAIN[@]+"${CHAIN[@]}"})"
+    [[ "$PACED" == "$(printf '%s\n' ${CHAIN[@]+"${CHAIN[@]}"})" ]] || echo "Plan pacing reordered the chain: $(paste -sd' ' - <<<"$PACED")" >&2
+    CHAIN=(); while IFS= read -r m; do CHAIN+=("$m"); done <<<"$PACED"
 fi
 SCOPE_JSON="$(jq -c .changed_files <<<"$AGENT_JSON")"
 
@@ -271,7 +273,7 @@ key_var() {   # the env var holding <provider>'s API key, per Pi's provider tabl
 }
 exhausted() {   # true while <provider> is inside its exhausted TTL
     local f="$EXHAUSTED_DIR/$1"
-    [[ -f "$f" ]] && (( $(date +%s) - $(stat -c %Y "$f") < EXHAUSTED_TTL ))
+    [[ -f "$f" ]] && (( $(date +%s) - $(file_mtime "$f") < EXHAUSTED_TTL ))
 }
 
 MODELS_JSON="${PI_REVIEW_MODELS_JSON:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/models.json}"
@@ -300,8 +302,8 @@ claude_replay() {
     set +e; trap - ERR
     # Invocation shape follows Fleet's vigil ephemeral sessions (one-shot -p,
     # an entrypoint tag, the result envelope read on every exit).
-    (cd "$T/work" && env -u ANTHROPIC_API_KEY CLAUDE_CODE_ENTRYPOINT=pr-review-loop \
-        timeout -k 30 "$TIMEOUT" claude -p --model "${cm:-sonnet}" \
+    (cd "$T/work" && unset ANTHROPIC_API_KEY && export CLAUDE_CODE_ENTRYPOINT=pr-review-loop \
+        && run_timeout 30 "$TIMEOUT" claude -p --model "${cm:-sonnet}" \
         --no-session-persistence --output-format json --permission-mode acceptEdits \
         --allowedTools "Read Grep Glob Bash Edit Write" --disallowedTools "Bash(gh *)" "Bash(git push*)" "Bash(curl *)" \
         --add-dir "$T/review" --json-schema "$schema" < "$T/review/prompt-claude.md" > "$T/claude.out" 2> "$T/claude.err")
@@ -342,7 +344,7 @@ run_watched() {
     "$@" & local pid=$! idle
     while kill -0 "$pid" 2>/dev/null; do
         sleep 1
-        idle=$(( $(date +%s) - $(stat -c %Y "$PIOUT" 2>/dev/null || date +%s) ))
+        idle=$(( $(date +%s) - $(file_mtime "$PIOUT" 2>/dev/null || date +%s) ))
         if (( idle > IDLE_TIMEOUT || SECONDS - START > TIMEOUT )); then
             echo "Stopping $MODEL: $( (( idle > IDLE_TIMEOUT )) && echo "no output for ${idle}s" || echo "over the ${TIMEOUT}s cap")" >&2
             docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
@@ -355,7 +357,7 @@ run_watched() {
 
 # ---- run the chain ----
 REPORT="" USAGE_JSON="" SECS=0
-for MODEL in "${CHAIN[@]}"; do
+for MODEL in ${CHAIN[@]+"${CHAIN[@]}"}; do
     if [[ ( "$MODEL" == claude || "$MODEL" == claude:* ) && "$REPLAY" == true ]]; then
         claude_replay && break
         [[ $? -eq 2 ]] && continue   # usage limit / API error: a provider failure
@@ -406,7 +408,7 @@ for MODEL in "${CHAIN[@]}"; do
             docker run --rm --name "$CONTAINER" \
             --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
             --memory 4g --pids-limit 512 \
-            "${DOCKER_ENV[@]}" \
+            ${DOCKER_ENV[@]+"${DOCKER_ENV[@]}"} \
             -v "$T/work:/work" -v "$T/review:/review:ro" -v "$T/out:/out" -w /work \
             -v "$SCRIPT_DIR/../pi/review-tools.ts:/opt/pi-ext/review-tools.ts:ro" \
             "$IMAGE" --mode json --no-session --no-extensions -e /opt/pi-ext/review-tools.ts \
@@ -485,4 +487,4 @@ jq -n --arg agent "$AGENT" --argjson pr "$PR" --arg sha "$SHA" --arg model "$MOD
     seconds: $secs, usage: $usage,
     report: {findings: [$report.findings[] | select(.file as $f | $scope | index($f))],
              reopens: $report.reopens},
-    dropped: [$report.findings[] | select(.file as $f | $scope | index($f) | not)]}' "${TRIED[@]}"
+    dropped: [$report.findings[] | select(.file as $f | $scope | index($f) | not)]}' ${TRIED[@]+"${TRIED[@]}"}
