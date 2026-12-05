@@ -202,6 +202,10 @@ ln -sf "$T/real-models.json" "$T/link-models.json"; printf '{}' > "$T/real-model
 PR_REVIEW_LOOP_MODELS="$T/link-models.json" run assign --user
 [[ -L "$T/link-models.json" ]] && jq -e '.agents.x[0] == "cheap/a"' "$T/real-models.json" >/dev/null \
     && ok "a symlinked models.json stays a symlink and its target gets the chains" || bad "rc=$RC"
+ln -sf "$T/dangling-target.json" "$T/dangling-models.json"; rm -f "$T/dangling-target.json"
+PR_REVIEW_LOOP_MODELS="$T/dangling-models.json" run assign --user
+[[ "$RC" -eq 0 && -L "$T/dangling-models.json" ]] && jq -e '.agents.x[0] == "cheap/a"' "$T/dangling-target.json" >/dev/null \
+    && ok "a symlink to a missing file stays a symlink and its target is created" || bad "dangling link: rc=$RC"
 mkdir -p "$T/held/x" "$T/held/y" "$D/z"; mv -f "$D/x/result.json" "$T/held/x/"; mv -f "$D/y/result.json" "$T/held/y/"
 jq -n '{agent: "z", candidates: [{model: "cheap/a", pass: false, subscription: "cheap", usd_per_review: 0.001, tokens: {input: 1, output: 1, cacheRead: 0}}]}' > "$D/z/result.json"
 printf '%s' '{"agents": {"z": "old/model"}}' > "$T/models.json"

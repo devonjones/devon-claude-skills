@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+# shellcheck source=_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+
 USAGE='Usage: record-finding.sh <pr-number|local> <file-path> <line> <agent-name> <P1|P2|P3> - <<EOF (body on stdin)'
 PR="${1:?$USAGE}"; FILE="${2:?$USAGE}"; LINE="${3:?$USAGE}"
 AGENT="${4:?$USAGE}"; SEV="${5:?$USAGE}"; BODY="${6:?$USAGE}"
@@ -35,7 +38,7 @@ mkdir -p "$DIR"
 
 # Reviewers record in parallel; one line per append, serialised.
 exec 9>>"$STORE.lock"
-flock 9
+lock_fd 9
 
 # Another agent's body under this agent's name is a crossed record. The same
 # agent may repeat a body at another line; at the same line it is a retry.

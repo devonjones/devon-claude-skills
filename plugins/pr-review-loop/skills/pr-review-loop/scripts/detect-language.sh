@@ -92,7 +92,7 @@ skip_dirs=(.git node_modules vendor .venv venv __pycache__ dist build target .be
 
 # Build the find prune expression.
 prune_args=()
-for d in "${skip_dirs[@]}"; do
+for d in ${skip_dirs[@]+"${skip_dirs[@]}"}; do
     prune_args+=(-name "$d" -prune -o)
 done
 
@@ -100,7 +100,7 @@ done
 # `-o` between terms rather than appending then unsetting the trailing
 # element — the latter is fragile if `all_manifests` is ever empty.
 name_args=()
-for m in "${all_manifests[@]}"; do
+for m in ${all_manifests[@]+"${all_manifests[@]}"}; do
     [[ ${#name_args[@]} -gt 0 ]] && name_args+=(-o)
     name_args+=(-name "$m")
 done
@@ -117,7 +117,7 @@ fi
 # Run find inside the repo root so paths are clean relative.
 found_files="$(
     cd "$REPO_ROOT"
-    find . "${prune_args[@]}" -type f \( "${name_args[@]}" \) -print 2>/dev/null \
+    find . ${prune_args[@]+"${prune_args[@]}"} -type f \( ${name_args[@]+"${name_args[@]}"} \) -print 2>/dev/null \
     | sed 's|^\./||'
 )"
 

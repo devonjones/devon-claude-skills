@@ -20,6 +20,8 @@ set -euo pipefail
 
 # shellcheck source=_pace.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_pace.sh"
+# shellcheck source=_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
 
 PR="${1:?Usage: post-findings.sh <pr-number|local> [--local|--check]}"
 MODE="${2:-post}"
@@ -39,7 +41,7 @@ fi
 
 if [[ "$MODE" == "--check" ]]; then
     if [[ -s "$STORE" ]]; then
-        echo "$(wc -l < "$STORE") recorded finding(s) not yet posted - run post-findings.sh $PR" >&2
+        echo "$(( $(wc -l < "$STORE") )) recorded finding(s) not yet posted - run post-findings.sh $PR" >&2
         exit 1
     fi
     echo "no unposted findings"
@@ -54,7 +56,7 @@ fi
 # Hold record-finding.sh's lock throughout, so nothing recorded mid-post is
 # archived unsent.
 exec 9>>"$STORE.lock"
-flock 9
+lock_fd 9
 
 archive() { mv -f "$STORE" "$STORE.$(date +%s%N).done"; }
 ERR=$(mktemp); trap 'rm -f "$ERR"' EXIT
@@ -68,11 +70,12 @@ settle() {
     missing=$(jq -c --argjson posted "$1" 'def mark: "<!-- finding: \(.fid) -->";
         .[].findings[]
         | select(mark as $m | any($posted[]; contains($m)) | not) | del(.fid)' <<< "$GROUPS_JSON")
-    total=$(wc -l < "$STORE")
+    total=$(( $(wc -l < "$STORE") ))
     archive
     if [[ -n "$missing" ]]; then
         printf '%s\n' "$missing" > "$STORE"
-        echo "Posted $((total - $(wc -l < "$STORE"))) of $total finding(s); $(wc -l < "$STORE") are not on the PR and are back in the store." >&2
+        left=$(( $(wc -l < "$STORE") ))
+        echo "Posted $((total - left)) of $total finding(s); $left are not on the PR and are back in the store." >&2
         return 1
     fi
     echo "Posted $total of $total finding(s) in $COUNT thread(s)."
@@ -104,7 +107,7 @@ GROUPS_JSON=$(jq -s --arg run "$(date +%s%N)" '
 ' "$STORE")
 
 COUNT=$(jq 'length' <<< "$GROUPS_JSON")
-FINDINGS=$(wc -l < "$STORE")
+FINDINGS=$(( $(wc -l < "$STORE") ))
 
 if [[ "$MODE" == "--local" ]]; then
     echo "$FINDINGS finding(s) in $COUNT thread(s). Nothing posted."

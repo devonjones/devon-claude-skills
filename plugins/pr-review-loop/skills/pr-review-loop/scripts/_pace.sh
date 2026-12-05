@@ -24,6 +24,9 @@
 # PR_REVIEW_LOOP_PACE_S=0 disables it. PR_REVIEW_LOOP_PACE_DIR overrides the
 # lock location (tests use it to get an isolated pacer).
 
+# shellcheck source=_portable.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_portable.sh"
+
 : "${PR_REVIEW_LOOP_PACE_S:=4}"
 _PACE_DIR="${PR_REVIEW_LOOP_PACE_DIR:-/tmp/pr-review-loop-pace-$(id -u)}"
 _PACE_STAMP="$_PACE_DIR/last-post"
@@ -32,10 +35,9 @@ _PACE_LOCK="$_PACE_DIR/lock"
 pace_github() {
     [[ "$PR_REVIEW_LOOP_PACE_S" == "0" ]] && return 0
     mkdir -p "$_PACE_DIR" 2>/dev/null || return 0   # never block a post on the pacer
-    command -v flock >/dev/null 2>&1 || { sleep "$PR_REVIEW_LOOP_PACE_S"; return 0; }
 
     exec 9>"$_PACE_LOCK" || { sleep "$PR_REVIEW_LOOP_PACE_S"; return 0; }
-    flock 9 || { sleep "$PR_REVIEW_LOOP_PACE_S"; return 0; }
+    lock_fd 9 || { sleep "$PR_REVIEW_LOOP_PACE_S"; return 0; }
 
     local now last wait
     now=$(date +%s.%N)

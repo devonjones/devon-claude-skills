@@ -158,7 +158,7 @@ parse_default() {
 
 # Collect all per-file JSON lines, then wrap in array via jq
 {
-    for f in "${agent_files[@]}"; do
+    for f in ${agent_files[@]+"${agent_files[@]}"}; do
         parse_default "$f"
     done
 } | jq -s '.'

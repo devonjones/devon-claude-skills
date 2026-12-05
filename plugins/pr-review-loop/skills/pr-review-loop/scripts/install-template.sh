@@ -51,12 +51,12 @@ fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
-declare -A SUBTREE_SEEN
+SUBTREE_SEEN=$'\n'   # newline-delimited; bash 3.2 has no associative arrays
 STARTERS=()
 CONFIGS=()
 # An existing config.json is merged with the packs' settings, not clobbered.
 [[ -f "$REPO_ROOT/.reviewers/config.json" ]] && CONFIGS+=("$(cat "$REPO_ROOT/.reviewers/config.json")")
-for pair in "${PAIRS[@]}"; do
+for pair in ${PAIRS[@]+"${PAIRS[@]}"}; do
     [[ "$pair" == *:* ]] || { echo "Error: bad pair '$pair' — expected <lang>:<subtree>" >&2; exit 2; }
     lang="${pair%%:*}"
     subtree="${pair#*:}"
@@ -73,15 +73,17 @@ for pair in "${PAIRS[@]}"; do
     [[ -d "$pack" ]] || { echo "Error: no template found for language '$lang' at $pack" >&2; exit 2; }
     subtree="${subtree%/}"; [[ "$subtree" == "./" || -z "$subtree" ]] && subtree="."
     [[ -d "$REPO_ROOT/$subtree" ]] || { echo "Error: subtree directory does not exist: $REPO_ROOT/$subtree" >&2; exit 2; }
-    if [[ -n "${SUBTREE_SEEN[$subtree]:-}" ]]; then
+    if [[ "$SUBTREE_SEEN" == *$'\n'"$subtree"$'\n'* ]]; then
         echo "Error: multiple packs targeting subtree '$subtree' — same-directory polyglot must be resolved manually (agent names collide)" >&2
         exit 1
     fi
-    SUBTREE_SEEN[$subtree]=1
+    SUBTREE_SEEN+="$subtree"$'\n'
 
     mkdir -p "$STAGE/$subtree/.reviewers"
     cp -f "$pack"/*.md "$STAGE/$subtree/.reviewers/"
-    [[ -f "$pack/STARTERS" ]] && mapfile -t -O "${#STARTERS[@]}" STARTERS < "$pack/STARTERS"
+    if [[ -f "$pack/STARTERS" ]]; then
+        while IFS= read -r s || [[ -n "$s" ]]; do STARTERS+=("$s"); done < "$pack/STARTERS"
+    fi
     [[ -f "$pack/config.json" ]] && CONFIGS+=("$(cat "$pack/config.json")")
     echo "Staged ${lang} -> ${subtree}/.reviewers/" >&2
 done
@@ -89,15 +91,15 @@ done
 # Starters a pack already defines at the root are its own, not the starter;
 # starters the repo already has stay as they are.
 WANT=()
-for s in $(printf '%s\n' "${STARTERS[@]}" | sort -u); do
+for s in $(printf '%s\n' ${STARTERS[@]+"${STARTERS[@]}"} | sort -u); do
     [[ -f "$STAGE/.reviewers/$s.md" || -f "$REPO_ROOT/.reviewers/$s.md" ]] || WANT+=("$s")
 done
 if [[ ${#WANT[@]} -gt 0 ]]; then
-    python3 "$SCRIPT_DIR/convert-reviewers.py" starters --into "$STAGE" "${WANT[@]}" >/dev/null
+    python3 "$SCRIPT_DIR/convert-reviewers.py" starters --into "$STAGE" ${WANT[@]+"${WANT[@]}"} >/dev/null
 fi
 
 if [[ ${#CONFIGS[@]} -gt 0 ]]; then
-    MERGED="$(printf '%s\n' "${CONFIGS[@]}" | jq -s '
+    MERGED="$(printf '%s\n' ${CONFIGS[@]+"${CONFIGS[@]}"} | jq -s '
         def merge_overlap(a; b):
             if a.overlaps_with != b.overlaps_with then
                 error("overlap_acknowledged conflict: overlaps_with differs (\"" + a.overlaps_with + "\" vs \"" + b.overlaps_with + "\")")
