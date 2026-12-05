@@ -29,10 +29,15 @@ run_timeout() {
         timeout -k "$@"
         return
     fi
-    perl -e '
+    perl -MPOSIX -e '
         my ($k, $t, @cmd) = @ARGV;
         my $pid = fork() // die "run_timeout: fork: $!\n";
-        if (!$pid) { exec { $cmd[0] } @cmd or die "run_timeout: $cmd[0]: $!\n" }
+        if (!$pid) {
+            exec { $cmd[0] } @cmd;
+            my $missing = $!{ENOENT};
+            warn "run_timeout: $cmd[0]: $!\n";
+            POSIX::_exit($missing ? 127 : 126);   # as GNU timeout
+        }
         my $stopped = 0;
         $SIG{ALRM} = sub {
             if ($stopped) { kill "KILL", $pid; return }

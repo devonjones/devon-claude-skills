@@ -1835,7 +1835,7 @@ Bash(scripts/pi-watch.sh:*)
 
 ## Prerequisites
 
-The scripts run on Linux and on stock macOS (bash 3.2, BSD tools). Where `flock`, `timeout` or GNU `stat` is missing, `scripts/_portable.sh` stands in with Perl.
+The scripts run on Linux and on stock macOS (bash 3.2, BSD tools).
 
 - `gh` CLI authenticated
 - `jq` - JSON processor for parsing GitHub API responses

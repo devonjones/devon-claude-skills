@@ -341,8 +341,11 @@ assign_user() {
     jq -e '.pi.agents | length > 0' <<<"$block" >/dev/null \
         || { echo "Error: no evaluated agent has a passing model; $f left unchanged" >&2; exit 1; }
     mkdir -p "$(dirname "$f")"
-    # A dotfiles symlink stays a symlink. BSD readlink -f fails on a missing file.
-    [[ -e "$f" || -L "$f" ]] && f="$(readlink -f "$f")"
+    # A dotfiles symlink stays a symlink. On a missing file or target, BSD readlink -f
+    # prints the path but exits 1, so its output is discarded and Python resolves it.
+    local real
+    real="$(readlink -f "$f" 2>/dev/null)" || real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f")"
+    f="$real"
     [[ -e "$f" ]] || echo '{}' > "$f"
     jq -s --argjson b "$block" 'if length == 0 then {} elif length == 1 then .[0] else error("several JSON values") end
         | .agents = ((.agents // {}) + $b.pi.agents)' "$f" > "$f.$$" \

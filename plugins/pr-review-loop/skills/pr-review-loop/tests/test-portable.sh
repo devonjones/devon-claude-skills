@@ -51,6 +51,11 @@ s=$SECONDS; bare 'run_timeout 2 1 sleep 10'; rc=$?; took=$((SECONDS - s))
 [[ $rc -eq 124 && $took -lt 5 ]] && ok "stops a slow command with 124" || bad "slow command: rc=$rc after ${took}s"
 s=$SECONDS; bare "run_timeout 1 1 sh -c 'trap \"\" TERM; sleep 10'"; rc=$?; took=$((SECONDS - s))
 [[ $rc -eq 124 && $took -lt 5 ]] && ok "KILLs a command that ignores TERM" || bad "TERM-proof command: rc=$rc after ${took}s"
+bare 'run_timeout 2 5 no-such-command' 2>/dev/null; rc=$?
+[[ $rc -eq 127 ]] && ok "a missing command exits 127, as GNU timeout" || bad "missing command came back as $rc"
+: > "$T/not-exec"; chmod -x "$T/not-exec"
+bare "run_timeout 2 5 '$T/not-exec'" 2>/dev/null; rc=$?
+[[ $rc -eq 126 ]] && ok "a non-executable file exits 126, as GNU timeout" || bad "non-executable came back as $rc"
 bare "run_timeout 2 5 sh -c 'kill -9 \$\$'"; rc=$?
 [[ $rc -eq 137 ]] && ok "a signal death reports 128+signal" || bad "kill -9 came back as $rc"
 set -e
