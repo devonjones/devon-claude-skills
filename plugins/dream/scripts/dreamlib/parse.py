@@ -25,8 +25,9 @@ _TAG_BLOCK = re.compile(
     r"|<local-command-[a-z-]+>.*?</local-command-[a-z-]+>"
     r"|<bash-[a-z-]+>.*?</bash-[a-z-]+>"
     # Not human: background-task and Monitor notices, messages relayed from
-    # other Claude sessions, and the compaction tool list.
-    r"|<(task-notification|agent-message|cross-session-message|event"
+    # other Claude sessions, plugin channel notices (fleetmail), and the
+    # compaction tool list.
+    r"|<(task-notification|agent-message|cross-session-message|event|channel"
     r"|tools-used-before-summary)\b[^>]*>.*?</\1>",
     re.S,
 )
@@ -43,6 +44,7 @@ _NOISE_PREFIXES = (
     "If this event is something the user would act",
     "[Cross-session",
     "[From ",
+    "[from ",  # herdr relays: "[from seestar] ..."
     "Transcript backoff elapsed",
     "A session-scoped Stop hook",
     "Hi, this is the Claude session",
