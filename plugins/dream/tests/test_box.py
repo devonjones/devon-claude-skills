@@ -62,6 +62,14 @@ def test_box_folds_worktrees_keeps_nested_repos_and_windows_by_age(tmp_path, mon
     assert digest["schema"] == cli.DIGEST_SCHEMA
 
 
+def test_box_keeps_only_the_newest_log_of_a_moved_session(tmp_path, monkeypatch):
+    _session(tmp_path / "logs", "old", "s1", "/home/someone/old-home", age_days=1)
+    _session(tmp_path / "logs", "new", "s1", "/home/someone/new-home")
+    repos = _box(tmp_path, monkeypatch, tmp_path / "logs")
+    assert list(repos) == ["/home/someone/new-home"]
+    assert len(repos["/home/someone/new-home"]["sessions"]) == 1
+
+
 def test_box_skips_tmp_sessions_by_default(tmp_path, monkeypatch):
     logs = tmp_path / "logs"
     _session(logs, "a", "s1", "/tmp/cryo-wt-abc/store")
