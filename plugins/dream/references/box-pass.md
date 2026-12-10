@@ -10,6 +10,12 @@ lessons that recur across repos and never spread, so most nights file nothing.
 - Start with `bd dolt pull` in the skills repo.
 - Before filing a bead in a repo, run `bd dolt pull` there, and `bd dolt push`
   after.
+- Run each sync as `GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=20"
+  timeout 90 bd dolt pull` (or `push`). If it fails, run it once more with
+  `ssh -v` added and put the last 15 lines in the report: dolt's own error is
+  only "ssh-add" hints, which don't say whether it was the network, auth or a
+  hang. Carry on without the sync; a bead filed while push fails stays local,
+  so say so in the report.
 - Log each delivery in `~/.dream/<slug>/review/delivered.md`, where `<slug>` is
   the repo's `slug` in the box file (date, lesson, owner tab, outcome). Check
   that file before sending, and never resend.
