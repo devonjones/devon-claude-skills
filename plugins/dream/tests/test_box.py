@@ -5,6 +5,8 @@ import os
 import subprocess
 import time
 
+import pytest
+
 from dreamlib import cli
 
 
@@ -60,6 +62,18 @@ def test_box_folds_worktrees_keeps_nested_repos_and_windows_by_age(tmp_path, mon
     assert repos[str(repo)]["sessions"][0]["corrections"] == 1
     digest = json.loads(open(repos[str(repo)]["sessions"][0]["digest"]).read())
     assert digest["schema"] == cli.DIGEST_SCHEMA
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_box_keeps_only_the_newest_log_of_a_moved_session(tmp_path, monkeypatch, old_first):
+    # Create in both orders: glob order follows directory creation on some filesystems.
+    old = lambda: _session(tmp_path / "logs", "old", "s1", "/home/someone/old-home", age_days=0.1)
+    new = lambda: _session(tmp_path / "logs", "new", "s1", "/home/someone/new-home")
+    for make in ((old, new) if old_first else (new, old)):
+        make()
+    repos = _box(tmp_path, monkeypatch, tmp_path / "logs")
+    assert list(repos) == ["/home/someone/new-home"]
+    assert len(repos["/home/someone/new-home"]["sessions"]) == 1
 
 
 def test_box_skips_tmp_sessions_by_default(tmp_path, monkeypatch):

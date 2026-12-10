@@ -176,10 +176,15 @@ def cmd_box(args: argparse.Namespace) -> int:
         _echo(f"box: no Claude Code log root at {projects}")
         return 1
     dream_root = os.path.expanduser("~/.dream")
-    files = sorted(
-        f for f in glob.glob(os.path.join(projects, "*", "*.jsonl"))
-        if os.path.getmtime(f) >= cutoff
-    )
+    # A moved session leaves its log in both project dirs; keep the newest copy.
+    newest: dict[str, str] = {}
+    for f in glob.glob(os.path.join(projects, "*", "*.jsonl")):
+        if os.path.getmtime(f) < cutoff:
+            continue
+        sid = os.path.basename(f)
+        if sid not in newest or os.path.getmtime(f) > os.path.getmtime(newest[sid]):
+            newest[sid] = f
+    files = sorted(newest.values())
     enrich = _model_enricher(args.model, args.url) if args.with_model else None
 
     repos: dict[str, dict] = {}
