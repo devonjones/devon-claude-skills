@@ -23,6 +23,12 @@ owner tabs, report to mission-control. `claude` and `bd` must be on the unit's
 PATH (override the binary with `CLAUDE`); a Homebrew bd lives in
 `/home/linuxbrew/.linuxbrew/bin`. If either step fails, the unit fails.
 
+A run within 20 hours of the last good one (`DREAM_MIN_GAP_HOURS`) exits 0
+without doing anything, because a WSL clock jump can fire the timer early. The
+age comes from uptime when the box hasn't rebooted, so a clock jump can't fake
+it. The stamp is `~/.dream/box/last-good`. For a manual or catch-up run, set
+`DREAM_FORCE=1`, e.g. `DREAM_FORCE=1 DREAM_DAYS=7 scripts/dream-nightly`.
+
 `~/.config/systemd/user/dream-nightly.service`:
 
 ```ini

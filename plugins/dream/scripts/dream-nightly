@@ -3,6 +3,27 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DAYS="${DREAM_DAYS:-1}"
+STAMP="$HOME/.dream/box/last-good"
+GAP=$(( ${DREAM_MIN_GAP_HOURS:-20} * 3600 ))
+
+# A WSL clock jump fires the timer early; uptime (same boot) can't be faked by it.
+boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo -; }
+uptime_s() { cut -d. -f1 /proc/uptime 2>/dev/null || echo 0; }
+if [ -z "${DREAM_FORCE:-}" ] && [ -f "$STAMP" ]; then
+  read -r s_boot s_up s_epoch < "$STAMP" || true
+  case "${s_up:-x}${s_epoch:-x}" in
+    *[!0-9]*) age=-1 ;;  # unreadable stamp: run
+    *) if [ "$(boot_id)" != - ] && [ "$s_boot" = "$(boot_id)" ]; then
+         age=$(( $(uptime_s) - s_up ))
+       else
+         age=$(( $(date +%s) - s_epoch ))
+       fi ;;
+  esac
+  if [ "$age" -ge 0 ] && [ "$age" -lt "$GAP" ]; then
+    echo "dream-nightly: last good run was $(( age / 3600 ))h ago; skipping (DREAM_FORCE=1 overrides)"
+    exit 0
+  fi
+fi
 
 "$HERE/dream" box --days "$DAYS"
 BOX="$HOME/.dream/box/$(date +%Y%m%d)-box.json"
@@ -13,4 +34,5 @@ fi
 
 # Default: the skills repo this script lives in, wherever it is cloned.
 cd "${DREAM_REPO:-$HERE/../../..}"
-exec "${CLAUDE:-claude}" -p "Nightly dream pass: $BOX is fresh (dream box --days $DAYS already ran). Read $HERE/../references/box-pass.md in full and follow it on that file." --permission-mode auto
+"${CLAUDE:-claude}" -p "Nightly dream pass: $BOX is fresh (dream box --days $DAYS already ran). Read $HERE/../references/box-pass.md in full and follow it on that file." --permission-mode auto
+echo "$(boot_id) $(uptime_s) $(date +%s)" > "$STAMP.tmp" && mv "$STAMP.tmp" "$STAMP"
