@@ -83,3 +83,58 @@ def test_repo_defaults_to_the_clone_holding_the_script(box, tmp_path):
     r, prompts, _ = box(DREAM_REPO="")
     assert r.returncode == 0, r.stderr
     assert prompts.splitlines()[0] == str(tmp_path / "repo")
+
+
+def _stamp(tmp_path, text):
+    (tmp_path / "home" / ".dream" / "box" / "last-good").write_text(text)
+
+
+def _boot_id():
+    try:
+        return open("/proc/sys/kernel/random/boot_id").read().strip()
+    except OSError:
+        return ""
+
+
+def test_good_run_writes_stamp_and_next_run_skips(box, tmp_path):
+    r, _, _ = box()
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "home" / ".dream" / "box" / "last-good").exists()
+    (tmp_path / "prompts").unlink()
+    r, prompts, _ = box()
+    assert r.returncode == 0 and "skipping" in r.stdout
+    assert prompts == ""
+
+
+def test_failed_claude_writes_no_stamp(box, tmp_path):
+    box(CLAUDE_EXIT="2")
+    assert not (tmp_path / "home" / ".dream" / "box" / "last-good").exists()
+
+
+def test_force_overrides_skip(box, tmp_path):
+    _stamp(tmp_path, f"x 0 {int(time.time())}")
+    r, prompts, _ = box(DREAM_FORCE="1")
+    assert r.returncode == 0, r.stderr
+    assert prompts
+
+
+def test_old_stamp_runs(box, tmp_path):
+    _stamp(tmp_path, f"other-boot 0 {int(time.time()) - 21 * 3600}")
+    _, prompts, _ = box()
+    assert prompts
+
+
+def test_future_wall_clock_stamp_is_ignored(box, tmp_path):
+    # Written while the clock had jumped ahead; must not block the real run.
+    _stamp(tmp_path, f"other-boot 0 {int(time.time()) + 6 * 3600}")
+    _, prompts, _ = box()
+    assert prompts
+
+
+@pytest.mark.skipif(not _boot_id(), reason="needs /proc boot_id")
+def test_same_boot_uses_uptime_not_wall_clock(box, tmp_path):
+    up = int(float(open("/proc/uptime").read().split()[0]))
+    # Wall-clock epoch says 2 days ago, but uptime says a minute ago: skip.
+    _stamp(tmp_path, f"{_boot_id()} {up - 60} {int(time.time()) - 2 * 86400}")
+    r, prompts, _ = box()
+    assert "skipping" in r.stdout and prompts == ""
