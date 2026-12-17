@@ -135,7 +135,8 @@ def test_future_wall_clock_stamp_is_ignored(box, tmp_path):
 def test_same_boot_uses_uptime_not_wall_clock(box, tmp_path):
     up = int(float(open("/proc/uptime").read().split()[0]))
     # Wall-clock epoch says 2 days ago, but uptime says a minute ago: skip.
-    _stamp(tmp_path, f"{_boot_id()} {up - 60} {int(time.time()) - 2 * 86400}")
+    # Clamp at 0: a fresh CI runner can have under a minute of uptime.
+    _stamp(tmp_path, f"{_boot_id()} {max(up - 60, 0)} {int(time.time()) - 2 * 86400}")
     r, prompts, _ = box()
     assert "skipping" in r.stdout and prompts == ""
 
