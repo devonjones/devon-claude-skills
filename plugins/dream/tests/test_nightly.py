@@ -138,3 +138,24 @@ def test_same_boot_uses_uptime_not_wall_clock(box, tmp_path):
     _stamp(tmp_path, f"{_boot_id()} {up - 60} {int(time.time()) - 2 * 86400}")
     r, prompts, _ = box()
     assert "skipping" in r.stdout and prompts == ""
+
+
+@pytest.mark.parametrize("text", ["a b c", "x 12x 5", "", "garbage"])
+def test_unreadable_stamp_runs(box, tmp_path, text):
+    _stamp(tmp_path, text)
+    r, prompts, _ = box()
+    assert r.returncode == 0, r.stderr
+    assert prompts
+
+
+def test_no_proc_stamp_skips_by_wall_clock(box, tmp_path):
+    # macOS writes "-" for the boot id; the fields must not shift.
+    _stamp(tmp_path, f"- 0 {int(time.time()) - 60}")
+    r, prompts, _ = box()
+    assert "skipping" in r.stdout and prompts == ""
+
+
+def test_min_gap_hours_override(box, tmp_path):
+    _stamp(tmp_path, f"other-boot 0 {int(time.time()) - 3 * 3600}")
+    r, prompts, _ = box(DREAM_MIN_GAP_HOURS="2")
+    assert prompts
