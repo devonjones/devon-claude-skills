@@ -85,3 +85,18 @@ timeout 60 agent-browser --session $S screenshot /tmp/…/dashboard.png   # then
 For Cloudflare or Google sign-in walls, attach to a Chrome the user started
 and passed the check in: `agent-browser connect <port>` (see the guide's
 "Attach to a running browser"), or use `--restore` to keep a login across runs.
+
+Some sites block true headless Chrome outright: Reddit shows "Prove your
+humanity", and Microsoft account pages fail with `ERR_HTTP2_PROTOCOL_ERROR`.
+On a Linux box with no desktop, run headed with `DISPLAY` unset and
+agent-browser starts its own Xvfb (install `xvfb` if it's missing). Keep the
+login in a `--profile` directory:
+
+```bash
+env -u DISPLAY timeout 60 agent-browser --session $S --headed --profile ~/.local/share/<name>/profile open <url>
+```
+
+To sign in or pass a challenge, run the same command once with the window
+forwarded to a machine where the user can see it (`ssh -Y <box> '...'` from a
+desktop with an X server). The user does the login, then close it and go back
+to Xvfb. Don't spoof the user agent.
