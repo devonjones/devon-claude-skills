@@ -122,6 +122,24 @@ def test_relayed_and_background_notices_are_not_human_turns(session_jsonl):
                            "no, use the other branch"]
 
 
+def test_record_fields_mark_non_human_turns(session_jsonl):
+    path = session_jsonl([
+        _user("[kidwatch push] check the schedule", isMeta=True, promptSource="system",
+              turnOrigin="scheduled"),
+        _user("Run the nightly box pass", turnOrigin="sdk", promptSource="sdk"),
+        _user("(Re-invocation of /pr-review-loop)", isMeta=True),
+        _user("skills-ares: done", turnOrigin="peer"),
+        _user("background job finished", turnOrigin="task_notification"),
+        _user("The summarized conversation covers the lane move", isCompactSummary=True,
+              isVisibleInTranscriptOnly=True, turnOrigin="human"),
+        _user("[lane-watch] write a handoff to ~/.lane-watch/handoffs/x.md",
+              turnOrigin="human", promptSource="typed"),
+        _user("merge it", turnOrigin="human", promptSource="typed"),
+        _user("and the old log has no origin fields"),
+    ])
+    assert _real(path) == ["merge it", "and the old log has no origin fields"]
+
+
 def test_load_session_keeps_cwd_and_dedupes_pr_links(session_jsonl):
     link = {"type": "pr-link", "url": "https://github.com/o/r/pull/1"}
     path = session_jsonl([_user("hi", cwd="/home/x/repo"), link, link])

@@ -49,6 +49,7 @@ _NOISE_PREFIXES = (
     "A session-scoped Stop hook",
     "Hi, this is the Claude session",
     "Reply from ",
+    "[lane-watch]",  # session-cycling prompts, logged as typed
 )
 # A message another agent typed into this session's pane: "From modules (pfsrd2): ...",
 # "From mission-control on valid: ...". The name must be followed by what an attribution
@@ -56,6 +57,16 @@ _NOISE_PREFIXES = (
 _RELAY = re.compile(r"From (?:[a-z0-9]+-[a-z0-9-]+(?=[:,]| \(| on )|[a-z0-9]+(?=:| \())")
 
 DENIAL_MARKERS = ("doesn't want to proceed", "tool use was rejected")
+
+
+def _harness_record(d: dict) -> bool:
+    """True when the record's own fields say no human typed it: a compaction
+    summary, a meta prompt, or any turnOrigin other than "human" (scheduled,
+    sdk, peer, task_notification). Older logs carry none of these fields."""
+    if d.get("isCompactSummary") or d.get("isMeta"):
+        return True
+    origin = d.get("turnOrigin")
+    return origin is not None and origin != "human"
 
 
 def clean_user_text(s: str) -> str:
@@ -197,6 +208,7 @@ def load_session(path: str) -> Session:
                 ev.text = cleaned
                 noise = (
                     not cleaned
+                    or _harness_record(d)
                     or any(cleaned.startswith(p) for p in _NOISE_PREFIXES)
                     or bool(_RELAY.match(cleaned))
                 )
