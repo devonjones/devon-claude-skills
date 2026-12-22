@@ -96,7 +96,9 @@ login in a `--profile` directory:
 env -u DISPLAY timeout 60 agent-browser --session $S --headed --profile ~/.local/share/<name>/profile open <url>
 ```
 
-To sign in or pass a challenge, run the same command once with the window
-forwarded to a machine where the user can see it (`ssh -Y <box> '...'` from a
-desktop with an X server). The user does the login, then close it and go back
-to Xvfb. Don't spoof the user agent.
+To sign in or pass a challenge, `close` the session, then open it once from a
+desktop with an X server, with the window forwarded and `DISPLAY` left set:
+`ssh -Y <box> 'agent-browser --session <name> --headed --profile <dir> open <url>'`.
+The user does the login; `close` again and go back to the Xvfb command. Close
+the session when you finish, as always: a live daemon keeps the profile
+locked. Don't spoof the user agent.
