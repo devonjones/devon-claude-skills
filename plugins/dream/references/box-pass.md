@@ -16,6 +16,9 @@ lessons that recur across repos and never spread, so most nights file nothing.
   only "ssh-add" hints, which don't say whether it was the network, auth or a
   hang. Carry on without the sync; a bead filed while push fails stays local,
   so say so in the report.
+- Never run `bd migrate schema`, even if bd says to. Leave the store alone,
+  skip that repo's beads, and put bd's message in the report; schema
+  migrations belong to the box's beads-* session.
 - Log each delivery in `~/.dream/<slug>/review/delivered.md`, where `<slug>` is
   the repo's `slug` in the box file (date, lesson, owner tab, outcome). Check
   that file before sending, and never resend.
