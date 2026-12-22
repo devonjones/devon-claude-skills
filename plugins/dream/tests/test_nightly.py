@@ -162,11 +162,23 @@ def test_min_gap_hours_override(box, tmp_path):
     assert prompts
 
 
-@pytest.mark.parametrize("hours_ago,days", [(21, 1), (43, 2), (50, 3), (24 * 30, 7), (-6, 1)])
+@pytest.mark.parametrize("hours_ago,days", [
+    (21, 1.0), (23 + 50 / 60, 1.03), (43, 1.83), (50, 2.12), (24 * 30, 7.0), (-6, 1.0)])
 def test_days_cover_the_time_since_the_last_good_run(box, tmp_path, hours_ago, days):
-    _stamp(tmp_path, f"other-boot 0 {int(time.time()) - hours_ago * 3600}")
-    _, _, args = box(DREAM_FORCE="1")
-    assert args.strip() == f"box --days {days}"
+    # 23h50m: a normal night, whose stamp was written ten minutes into the run.
+    _stamp(tmp_path, f"other-boot 0 {int(time.time() - hours_ago * 3600)}")
+    r, _, args = box(DREAM_FORCE="1")
+    verb, flag, value = args.split()
+    assert (verb, flag) == ("box", "--days")
+    assert abs(float(value) - days) <= 0.011
+    assert ("mining only the last 7" in r.stderr) == (hours_ago > 24 * 7)
+
+
+def test_unreadable_stamp_epoch_keeps_one_day_and_says_so(box, tmp_path):
+    _stamp(tmp_path, "other-boot 0 garbage")
+    r, _, args = box()
+    assert args.strip() == "box --days 1"
+    assert "unreadable stamp" in r.stderr
 
 
 def test_dream_days_beats_the_stamp(box, tmp_path):

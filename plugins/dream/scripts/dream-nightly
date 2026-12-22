@@ -25,16 +25,17 @@ if [ -z "${DREAM_FORCE:-}" ] && [ -f "$STAMP" ]; then
   fi
 fi
 
-# Cover everything since the last good run's start (the stamp is written at
-# the end, so allow an hour), so a skipped or late night leaves no gap.
+# Reach back to the last good run's start: the stamp is written at the end,
+# so allow an hour. `dream box --days` takes a fraction.
 if [ -z "${DREAM_DAYS:-}" ] && [ -f "$STAMP" ]; then
   read -r _ _ s_epoch < "$STAMP" || true
   case "${s_epoch:-x}" in
-    *[!0-9]*) ;;
+    *[!0-9]*) echo "dream-nightly: unreadable stamp $STAMP; mining $DAYS day(s)" >&2 ;;
     *) since=$(( $(date +%s) - s_epoch + 3600 ))
-       DAYS=$(( (since + 86399) / 86400 ))
-       [ "$DAYS" -ge 1 ] || DAYS=1
-       [ "$DAYS" -le 7 ] || DAYS=7 ;;
+       if [ "$since" -gt $(( 7 * 86400 )) ]; then
+         echo "dream-nightly: last good run was $(( since / 86400 ))d ago; mining only the last 7" >&2
+       fi
+       DAYS=$(awk -v s="$since" 'BEGIN { d = s / 86400; if (d < 1) d = 1; if (d > 7) d = 7; printf "%.2f", d }') ;;
   esac
 fi
 

@@ -29,7 +29,7 @@ age comes from uptime when the box hasn't rebooted, so a clock jump can't fake
 it. The stamp is `~/.dream/box/last-good`. For a manual or catch-up run, set
 `DREAM_FORCE=1`, e.g. `DREAM_FORCE=1 DREAM_DAYS=7 scripts/dream-nightly`.
 
-The window reaches back to the last good run (whole days, 1 to 7), so a
+The window reaches back to the last good run (1 to 7 days), so a
 skipped or late night is mined by the next run. `DREAM_DAYS` sets it outright.
 
 `~/.config/systemd/user/dream-nightly.service`:
