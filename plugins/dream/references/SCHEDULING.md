@@ -16,7 +16,7 @@ macOS (launchd) · cron · Staggering dream + dream-reviewers
 ## Box-wide nightly pass (one per box, recommended)
 
 Each box runs one timer that covers every repo on it. `scripts/dream-nightly`
-runs `dream box --days 1`, then a headless `claude -p --permission-mode auto`
+runs `dream box`, then a headless `claude -p --permission-mode auto`
 from the skills repo (`DREAM_REPO`, default: the clone the script lives in)
 that follows [`box-pass.md`](box-pass.md): dedup, file dream beads, message
 owner tabs, report to mission-control. `claude` and `bd` must be on the unit's
@@ -28,6 +28,9 @@ without doing anything, because a WSL clock jump can fire the timer early. The
 age comes from uptime when the box hasn't rebooted, so a clock jump can't fake
 it. The stamp is `~/.dream/box/last-good`. For a manual or catch-up run, set
 `DREAM_FORCE=1`, e.g. `DREAM_FORCE=1 DREAM_DAYS=7 scripts/dream-nightly`.
+
+The window reaches back to the last good run (1 to 7 days), so a
+skipped or late night is mined by the next run. `DREAM_DAYS` sets it outright.
 
 `~/.config/systemd/user/dream-nightly.service`:
 
