@@ -160,3 +160,16 @@ def test_min_gap_hours_override(box, tmp_path):
     _stamp(tmp_path, f"other-boot 0 {int(time.time()) - 3 * 3600}")
     r, prompts, _ = box(DREAM_MIN_GAP_HOURS="2")
     assert prompts
+
+
+@pytest.mark.parametrize("hours_ago,days", [(21, 1), (43, 2), (50, 3), (24 * 30, 7), (-6, 1)])
+def test_days_cover_the_time_since_the_last_good_run(box, tmp_path, hours_ago, days):
+    _stamp(tmp_path, f"other-boot 0 {int(time.time()) - hours_ago * 3600}")
+    _, _, args = box(DREAM_FORCE="1")
+    assert args.strip() == f"box --days {days}"
+
+
+def test_dream_days_beats_the_stamp(box, tmp_path):
+    _stamp(tmp_path, f"other-boot 0 {int(time.time()) - 50 * 3600}")
+    _, _, args = box(DREAM_DAYS="1")
+    assert args.strip() == "box --days 1"

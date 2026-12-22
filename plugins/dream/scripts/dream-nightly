@@ -25,6 +25,19 @@ if [ -z "${DREAM_FORCE:-}" ] && [ -f "$STAMP" ]; then
   fi
 fi
 
+# Cover everything since the last good run's start (the stamp is written at
+# the end, so allow an hour), so a skipped or late night leaves no gap.
+if [ -z "${DREAM_DAYS:-}" ] && [ -f "$STAMP" ]; then
+  read -r _ _ s_epoch < "$STAMP" || true
+  case "${s_epoch:-x}" in
+    *[!0-9]*) ;;
+    *) since=$(( $(date +%s) - s_epoch + 3600 ))
+       DAYS=$(( (since + 86399) / 86400 ))
+       [ "$DAYS" -ge 1 ] || DAYS=1
+       [ "$DAYS" -le 7 ] || DAYS=7 ;;
+  esac
+fi
+
 "$HERE/dream" box --days "$DAYS"
 BOX="$HOME/.dream/box/$(date +%Y%m%d)-box.json"
 if [ ! -f "$BOX" ]; then
