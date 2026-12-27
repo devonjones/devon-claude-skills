@@ -68,6 +68,23 @@ In every digest, `user_turns` holds only the human's own words, each with the
 assistant text it answered (`after`). Relayed messages from other sessions,
 task and Monitor notices, and Stop-hook feedback are dropped.
 
+### Memory audit (`dream memaudit`)
+
+```bash
+<scripts>/dream memaudit --dir ~/.claude/projects/<this project's dir>
+<scripts>/dream memaudit --limit 3    # the 3 dirs on the box longest since audited
+```
+
+Checks existing memories, and `bd memories` for a cwd with beads, for claims
+that may no longer hold: a term from `~/.dream/retired` (a retired host, one
+per line with the reason), a dead path, a closed bead, a broken `[[link]]` or
+MEMORY.md line, missing frontmatter, a duplicate in another dir, and a dir whose
+cwd is gone. Writes `~/.dream/box/<YYYYMMDD>-memaudit.md` with each audited
+dir's canon files (CLAUDE.md, AGENTS.md, TEAM.md, DECISIONS.md). The findings
+are leads, not verdicts: in step 3, also check every memory against that canon,
+and classify each as keep, update, merge or delete. Those go in the pending
+file as a `memory-audit` bucket; never edit or delete a memory yourself.
+
 ## 2. Pool (stage 2a — deterministic)
 
 ```bash
@@ -132,7 +149,7 @@ its file into `review/reviewed/` (or deleting it) once actioned — so keep each
 run's proposals in its own file and never write into `review/reviewed/` yourself.
 
 Report what you auto-wrote and what you propose (with a per-bucket count, including
-a `decisions-log` count even when it is 0).
+a `decisions-log` count even when it is 0, and a `memory-audit` count when one ran).
 
 ## Running on a schedule (nightly, unattended)
 

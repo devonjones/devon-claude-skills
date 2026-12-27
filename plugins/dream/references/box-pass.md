@@ -39,6 +39,31 @@ and every `~/.claude/projects/*/memory`. Those dirs start with `-`, so grep from
 `~/.claude/projects` with `./*/memory/`: a bare `*/memory/` is read as grep
 options and fails.
 
+## Audit memories
+
+Memories go stale: a rule changes in CLAUDE.md or TEAM.md and the lanes' own
+memories keep the old one (and outrank a peer who quotes the new one), a host is
+retired, a path moves, an observation was wrong. Each night audit a few dirs:
+
+1. Run `dream memaudit --limit 3` (the `dream` script beside `dream-nightly`).
+   It picks the dirs longest since audited and writes
+   `~/.dream/box/<YYYYMMDD>-memaudit.md`: per dir its cwd, its canon files,
+   dir findings, and each flagged memory with its evidence, most severe first.
+   Terms to flag (retired hosts, renamed tools) come from `~/.dream/retired`,
+   one per line with the reason: `hades decommissioned 2026-11-21`.
+2. Judge every memory in each audited dir, not just the flagged ones. Read the
+   dir's canon files first. The most harmful case is a memory that contradicts
+   its canon or a newer verbatim statement from Devon, so look for those across
+   all the dir's memories, and against sibling lanes' memories in the same
+   workspace. Then classify each memory: keep, update (give the corrected
+   text), merge (name the one it merges into) or delete (give the evidence).
+   A `closed-bead` finding means stale only when the memory waits on that
+   bead; citing the bead it was learned in is fine. An `orphan` dir's
+   memories load for no one: propose moving whatever still holds to the
+   lane's current dir.
+3. Propose only. Never edit, move or delete a memory: they belong to the
+   sessions that load them.
+
 ## Deliver
 
 - If `~/.dream/routing.md` exists, its routes win (for example, a repo group
@@ -52,8 +77,11 @@ options and fails.
 - A pattern seen only once: don't send it. Append it to
   `~/.dream/box/watch.md` (date, repo, pattern, session id) and send it when a
   later night sees it again.
+- Memory-audit proposals go to the tab whose cwd is the audited dir's cwd, one
+  message per tab listing each memory and its proposed change; no bead. A dir
+  with no live tab, or an orphan dir, goes in the mission-control report.
 - Finish with a short report to mission-control: repos read, beads filed,
-  messages sent.
+  messages sent, and dirs audited with their keep/update/merge/delete counts.
 
 Send every message with `SendMessage`, addressing tabs by the names `ListAgents`
 shows. If a tab is not listed, don't retry: log the lesson in `delivered.md` as
