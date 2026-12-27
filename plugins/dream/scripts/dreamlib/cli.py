@@ -4,6 +4,7 @@
     dream distill --no-model # heuristic only (fast, no ollama)
     dream distill --session <uuid>
     dream box --days 7       # every session on this box from the last 7 days, by repo
+    dream memaudit --limit 5 # audit memory dirs for stale, wrong or duplicated memories
     dream stats              # summarize existing digests
     dream gate --check sessions --peek   # see references/SCHEDULING.md
 
@@ -29,6 +30,7 @@ from .parse import load_session
 from .synth import REVIEW_DIR, synthesize
 from . import reviews as rv
 from . import config
+from . import memaudit
 
 PROJECT_LOGS = config.project_log_dir()
 # v2: every human turn kept, each with the assistant text before it, plus cwd.
@@ -251,6 +253,63 @@ def cmd_box(args: argparse.Namespace) -> int:
         f"{selfrun} self-runs, {tmp} under /tmp skipped, {failed} failed, "
         f"{model_failed} model failures -> {manifest}"
     )
+    return 0
+
+
+def cmd_memaudit(args: argparse.Namespace) -> int:
+    """Deterministic memory audit; the judgment pass reads its .md output.
+    Records each audited dir's date so --limit rotates through the box."""
+    box_dir = os.path.join(os.path.expanduser("~/.dream"), "box")
+    os.makedirs(box_dir, exist_ok=True)
+    state_path = os.path.join(box_dir, "memaudit-state.json")
+    try:
+        with open(state_path) as fh:
+            state = json.load(fh)
+    except FileNotFoundError:
+        state = {}
+    except ValueError as e:
+        _echo(f"memaudit: {state_path} is not JSON ({e}); starting the rotation over")
+        state = {}
+    if not isinstance(state, dict):
+        _echo(f"memaudit: {state_path} is not a JSON object; starting the rotation over")
+        state = {}
+    if args.dir:
+        only = [os.path.abspath(os.path.expanduser(d)) for d in args.dir]
+    elif args.limit:
+        only = memaudit.pick(args.projects, args.limit, state)
+    else:
+        only = None
+    report = memaudit.audit(args.projects, only=only, beads=not args.no_beads)
+    stem = os.path.join(box_dir, datetime.now().strftime("%Y%m%d") + "-memaudit")
+    # A second run today adds to today's report: its dirs are already marked audited.
+    earlier = []
+    try:
+        with open(stem + ".json") as fh:
+            earlier = json.load(fh)["dirs"]
+    except FileNotFoundError:
+        pass
+    except (ValueError, KeyError, TypeError) as e:
+        _echo(f"memaudit: today's {stem}.json is unreadable ({e!r}); replacing it")
+    if not isinstance(earlier, list):
+        _echo(f"memaudit: today's {stem}.json has no dirs list; replacing it")
+        earlier = []
+    now = {e["dir"] for e in report["dirs"]}
+    report["dirs"] += [e for e in earlier if isinstance(e, dict) and e.get("dir") not in now]
+    with open(stem + ".json", "w") as fh:
+        json.dump(report, fh, indent=2)
+    with open(stem + ".md", "w") as fh:
+        fh.write(memaudit.render(report))
+    today = datetime.now().strftime("%Y-%m-%d")
+    state.update({e["dir"]: today for e in report["dirs"]})
+    with open(state_path + ".tmp", "w") as fh:
+        json.dump(state, fh, indent=2, sort_keys=True)
+    os.replace(state_path + ".tmp", state_path)
+    flagged = sum(e["flagged"] for e in report["dirs"] if e["dir"] in now)
+    _echo(f"memaudit: {len(now)} dirs, {flagged} memories flagged -> {stem}.md")
+    missing = sorted(set(only or []) - now)
+    if missing:
+        _echo("memaudit: not audited, no memory/ dir: " + ", ".join(missing))
+        return 1
     return 0
 
 
@@ -732,6 +791,16 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--url", default=os.environ.get("WYRD_OLLAMA_URL",
                                                    "http://localhost:11434"))
     b.set_defaults(func=cmd_box)
+
+    ma = sub.add_parser("memaudit",
+                        help="flag stale, wrong or duplicated memories (deterministic)")
+    ma.add_argument("--projects", default="~/.claude/projects", help="Claude Code log root")
+    ma.add_argument("--limit", type=int, default=0,
+                    help="audit only the N dirs longest since audited (default: all)")
+    ma.add_argument("--dir", action="append",
+                    help="audit this project dir (repeatable); overrides --limit")
+    ma.add_argument("--no-beads", action="store_true", help="skip bd memories and closed beads")
+    ma.set_defaults(func=cmd_memaudit)
 
     s = sub.add_parser("stats", help="summarize existing digests")
     s.set_defaults(func=cmd_stats)
