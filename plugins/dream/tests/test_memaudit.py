@@ -309,3 +309,13 @@ def test_cli_same_day_report_with_null_dirs(tmp_path, monkeypatch):
     from datetime import datetime
     (box / (datetime.now().strftime("%Y%m%d") + "-memaudit.json")).write_text('{"dirs": null}')
     assert cli.main(["memaudit", "--projects", str(root), "--dir", a, "--no-beads"]) == 0
+
+
+def test_project_cwd_prefers_the_cwd_matching_the_dir_name(tmp_path):
+    proj = tmp_path / "-home-me-repo-x"
+    proj.mkdir()
+    lines = [{"cwd": "/home/me/other"}, {"cwd": "/home/me/repo_x"}, {"cwd": "/home/me/third"}]
+    (proj / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/repo_x"
+    (proj / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines[::2]))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/third"
