@@ -76,12 +76,14 @@ def frontmatter(text: str) -> tuple[dict, str]:
 
 
 def project_cwd(projdir: str) -> str | None:
-    """The cwd a project dir belongs to, from its newest session log. The dir
-    name alone can't be decoded: '/', '.' and '_' all became '-'."""
+    """The cwd a project dir belongs to: a cwd in its session logs whose slug is
+    the dir's name, else the newest log's last cwd (a session can cd away)."""
+    want = os.path.basename(projdir.rstrip("/"))
     logs = sorted(glob.glob(os.path.join(projdir, "*.jsonl")), key=os.path.getmtime,
                   reverse=True)
-    err = None
+    err = fallback = None
     for log in logs:
+        last = None
         try:
             with open(log, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
@@ -91,13 +93,17 @@ def project_cwd(projdir: str) -> str | None:
                         cwd = json.loads(line).get("cwd")
                     except ValueError:
                         continue
-                    if cwd:
+                    if not cwd:
+                        continue
+                    if re.sub(r"[^A-Za-z0-9]", "-", cwd) == want:
                         return cwd
+                    last = cwd
         except OSError as e:
             err = e
+        fallback = fallback or last
     if err:
-        raise err  # not an orphan: the log that names the cwd may be the unreadable one
-    return None
+        raise err  # the matching cwd may be in the log we could not read
+    return fallback
 
 
 def load_retired(path: str | None = None) -> list[tuple[str, str]]:

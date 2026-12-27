@@ -309,3 +309,33 @@ def test_cli_same_day_report_with_null_dirs(tmp_path, monkeypatch):
     from datetime import datetime
     (box / (datetime.now().strftime("%Y%m%d") + "-memaudit.json")).write_text('{"dirs": null}')
     assert cli.main(["memaudit", "--projects", str(root), "--dir", a, "--no-beads"]) == 0
+
+
+def test_project_cwd_prefers_the_cwd_matching_the_dir_name(tmp_path):
+    proj = tmp_path / "-home-me-repo-x"
+    proj.mkdir()
+    lines = [{"cwd": "/home/me/other"}, {"cwd": "/home/me/repo_x"}, {"cwd": "/home/me/third"}]
+    (proj / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/repo_x"
+    (proj / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines[::2]))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/third"
+
+
+def test_project_cwd_searches_older_logs_and_reports_unreadable(tmp_path):
+    proj = tmp_path / "-home-me-repo"
+    proj.mkdir()
+    old, new = proj / "old.jsonl", proj / "new.jsonl"
+    old.write_text(json.dumps({"cwd": "/home/me/repo"}) + "\n")
+    new.write_text(json.dumps({"cwd": "/home/me/elsewhere"}) + "\n")
+    os.utime(old, (1, 1))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/repo"
+    old.write_text(json.dumps({"cwd": "/home/me/older"}) + "\n")
+    os.utime(old, (1, 1))
+    assert memaudit.project_cwd(str(proj)) == "/home/me/elsewhere"
+    if os.geteuid() != 0:
+        new.chmod(0)
+        try:
+            with pytest.raises(OSError):
+                memaudit.project_cwd(str(proj))
+        finally:
+            new.chmod(0o644)
