@@ -211,7 +211,6 @@ def _check_refs(m: Memory, retired, closed: set[str]) -> None:
     text = m.text
     for p in sorted({x.rstrip(".,:;)") for x in _PATH.findall(text)}):
         p = p.split(":")[0]
-        # A bare /route is a URL path, and /tmp files are meant to go away.
         if _PLACEHOLDER.search(p) or p.startswith("/tmp/") or \
                 (p.startswith("/") and p.rstrip("/").count("/") < 2):
             continue
@@ -250,8 +249,10 @@ def audit(projects: str = "~/.claude/projects", only: list[str] | None = None,
             found.append({"kind": "unreadable", "detail": f"session log: {e.strerror or e}"})
         entry = {"dir": d, "cwd": cwd, "count": len(mems), "findings": found,
                  "canon": canon(cwd), "memories": mems}
-        if cwd is None and not found:
-            entry["findings"].append({"kind": "orphan", "detail": "no session log names a cwd"})
+        if cwd is None:
+            if not found:
+                entry["findings"].append({"kind": "orphan",
+                                          "detail": "no session log names a cwd"})
         elif not os.path.isdir(cwd):
             entry["findings"].append({"kind": "orphan", "detail": f"{cwd} no longer exists"})
         elif os.path.realpath(cwd) != os.path.abspath(cwd):

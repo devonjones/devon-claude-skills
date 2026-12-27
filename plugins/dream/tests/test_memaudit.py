@@ -1,6 +1,7 @@
 """memaudit — deterministic memory checks."""
 
 import json
+import pytest
 import os
 
 from dreamlib import cli, memaudit
@@ -225,3 +226,36 @@ def test_cli_dir_corrupt_state_same_day_merge_and_bad_dir(tmp_path, monkeypatch)
 
     assert cli.main(["memaudit", "--projects", str(root), "--dir",
                      str(root / "typo"), "--no-beads"]) == 1
+
+
+def test_unreadable_session_log_is_reported_not_crashed(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root reads a mode-0 file")
+    root = tmp_path / "projects"
+    _proj(root, "a", tmp_path, {"m.md": _mem("m", "x")})
+    (log,) = (root / "a").glob("*.jsonl")
+    log.chmod(0)
+    try:
+        (e,) = memaudit.audit(str(root), retired=[], beads=False)["dirs"]
+    finally:
+        log.chmod(0o644)
+    assert e["cwd"] is None
+    assert [f["kind"] for f in e["findings"]] == ["unreadable"]
+
+
+def test_cli_rerun_same_dir_and_non_object_state(tmp_path, monkeypatch, capfd):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = tmp_path / "projects"
+    a = _proj(root, "a", tmp_path, {"m.md": _mem("m", "see `~/gone-memaudit-cli.py`")})
+    box = tmp_path / "home" / ".dream" / "box"
+    box.mkdir(parents=True)
+    b = _proj(root, "b", tmp_path, {"n.md": _mem("n", "see `~/gone-memaudit-cli-b.py`")})
+    (box / "memaudit-state.json").write_text("[]")
+    assert cli.main(["memaudit", "--projects", str(root), "--dir", b, "--no-beads"]) == 0
+    for _ in range(2):
+        assert cli.main(["memaudit", "--projects", str(root), "--dir", a, "--no-beads"]) == 0
+    out = capfd.readouterr()
+    assert "not a JSON object" in out.out + out.err
+    assert "1 dirs, 1 memories flagged" in out.err and "2 memories flagged" not in out.err
+    (report,) = box.glob("*-memaudit.json")
+    assert sorted(e["dir"] for e in json.loads(report.read_text())["dirs"]) == [a, b]

@@ -127,7 +127,7 @@ the whole log. Then:
      update (with the new text), merge (into which) or delete (with the
      evidence), after checking it against its dir's canon files. Propose only;
      never edit a memory. (The nightly box pass sends these to the owning tab
-     instead; see `references/box-pass.md`.)
+     instead; see [`references/box-pass.md`](../../references/box-pass.md).)
 4. Write the routed buckets to **one self-contained per-run file**:
    `~/.dream/<slug>/review/pending/<YYYYMMDD>-dream.md` (today's date; **overwrite**
    it if a run already wrote it today — latest consolidation wins, do NOT append/
