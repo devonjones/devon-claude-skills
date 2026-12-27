@@ -259,3 +259,53 @@ def test_cli_rerun_same_dir_and_non_object_state(tmp_path, monkeypatch, capfd):
     assert "1 dirs, 1 memories flagged" in out.err and "2 memories flagged" not in out.err
     (report,) = box.glob("*-memaudit.json")
     assert sorted(e["dir"] for e in json.loads(report.read_text())["dirs"]) == [a, b]
+
+
+def test_dir_without_session_log_is_orphan(tmp_path):
+    root = tmp_path / "projects"
+    _proj(root, "a", tmp_path, {"m.md": _mem("m", "x")})
+    (log,) = (root / "a").glob("*.jsonl")
+    log.unlink()
+    (e,) = memaudit.audit(str(root), retired=[], beads=False)["dirs"]
+    assert e["findings"] == [{"kind": "orphan", "detail": "no session log names a cwd"}]
+
+
+def test_unreadable_memory_subdir_is_reported(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root reads a mode-0 dir")
+    root = tmp_path / "projects"
+    _proj(root, "a", tmp_path, {"m.md": _mem("m", "x")})
+    sub = root / "a" / "memory" / "sub"
+    sub.mkdir()
+    sub.chmod(0)
+    try:
+        (e,) = memaudit.audit(str(root), retired=[], beads=False)["dirs"]
+    finally:
+        sub.chmod(0o755)
+    assert [f["detail"].split(":")[0] for f in e["findings"]
+            if f["kind"] == "unreadable"] == ["sub/"]
+
+
+def test_bd_wrong_json_shape_is_bd_unavailable(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / ".beads").mkdir(parents=True)
+    _fake_bd(tmp_path, monkeypatch, """case "$1" in
+  list) echo '"oops"' ;;
+  memories) echo '{}' ;;
+esac
+""")
+    root = tmp_path / "projects"
+    _proj(root, "a", repo, {"m.md": _mem("m", "x")})
+    (e,) = memaudit.audit(str(root), retired=[])["dirs"]
+    assert "bd-unavailable" in [f["kind"] for f in e["findings"]]
+
+
+def test_cli_same_day_report_with_null_dirs(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = tmp_path / "projects"
+    a = _proj(root, "a", tmp_path, {"m.md": _mem("m", "x")})
+    box = tmp_path / "home" / ".dream" / "box"
+    box.mkdir(parents=True)
+    from datetime import datetime
+    (box / (datetime.now().strftime("%Y%m%d") + "-memaudit.json")).write_text('{"dirs": null}')
+    assert cli.main(["memaudit", "--projects", str(root), "--dir", a, "--no-beads"]) == 0

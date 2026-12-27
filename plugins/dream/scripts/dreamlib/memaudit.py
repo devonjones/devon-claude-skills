@@ -141,18 +141,19 @@ def has_beads(cwd: str | None) -> bool:
 def closed_beads(cwd: str) -> set[str]:
     # ponytail: only the cwd's own store; a memory naming another repo's bead isn't checked.
     rows = _bd(["list", "--status=closed", "--json", "--brief", "--limit", "0"], cwd)
+    if not isinstance(rows, list | None):
+        raise BdError(f"bd list: expected a JSON list, got {type(rows).__name__}")
     return {r["id"] for r in rows or [] if isinstance(r, dict) and "id" in r}
 
 
 def bd_memories(cwd: str) -> dict:
     d = _bd(["memories", "--json"], cwd)
+    if not isinstance(d, dict | None):
+        raise BdError(f"bd memories: expected a JSON object, got {type(d).__name__}")
     return {k: v for k, v in (d or {}).items() if isinstance(v, str)}
 
 
 def canon(cwd: str | None) -> list[str]:
-    """Shared docs that outrank this dir's memories: walking up from the cwd
-    (and its real path) to $HOME, every CLAUDE.md, AGENTS.md and TEAM.md, plus the repo's DECISIONS.md
-    files and ~/.claude/CLAUDE.md."""
     if not cwd or not os.path.isdir(cwd):
         return []
     home = os.path.expanduser("~")
@@ -186,7 +187,10 @@ def _shingles(text: str) -> set:
 def _load_dir(projdir: str) -> tuple[list[Memory], str | None, list[str]]:
     mem = os.path.join(projdir, "memory")
     out, index, unreadable = [], None, []
-    for root, _, files in os.walk(mem):
+    def walk_error(e: OSError) -> None:
+        unreadable.append(f"{os.path.relpath(e.filename, mem)}/: {e.strerror or e}")
+
+    for root, _, files in os.walk(mem, onerror=walk_error):
         for f in sorted(files):
             p = os.path.join(root, f)
             rel = os.path.relpath(p, mem)

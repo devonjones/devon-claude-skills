@@ -73,12 +73,13 @@ task and Monitor notices, and Stop-hook feedback are dropped.
 ### Memory audit (`dream memaudit`)
 
 ```bash
-<scripts>/dream memaudit --dir ~/.claude/projects/<this project's dir>
+<scripts>/dream memaudit --dir ~/.claude/projects/$(pwd | tr /._ ---)
 <scripts>/dream memaudit --limit 3    # the 3 dirs on the box longest since audited
 ```
 
 Flags memories that may no longer hold (the checks are listed at the top of
-`scripts/dreamlib/memaudit.py`) and writes `~/.dream/box/<YYYYMMDD>-memaudit.md`
+`scripts/dreamlib/memaudit.py`). Run it when asked to audit memories; the
+nightly box pass runs `--limit 3`. It writes `~/.dream/box/<YYYYMMDD>-memaudit.md`
 with each audited dir's canon files. Terms to flag go in `~/.dream/retired`, one
 per line with the reason. The findings are leads; step 3 routes the verdicts.
 

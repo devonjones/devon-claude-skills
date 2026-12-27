@@ -290,6 +290,9 @@ def cmd_memaudit(args: argparse.Namespace) -> int:
         pass
     except (ValueError, KeyError, TypeError) as e:
         _echo(f"memaudit: today's {stem}.json is unreadable ({e!r}); replacing it")
+    if not isinstance(earlier, list):
+        _echo(f"memaudit: today's {stem}.json has no dirs list; replacing it")
+        earlier = []
     now = {e["dir"] for e in report["dirs"]}
     report["dirs"] += [e for e in earlier if isinstance(e, dict) and e.get("dir") not in now]
     with open(stem + ".json", "w") as fh:
