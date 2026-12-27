@@ -4,9 +4,11 @@ description: |
   Mines a project's Claude Code session logs into proposed memories, CLAUDE.md
   rules, docs, skills, and DECISIONS.md entries ("AI dreaming"): distills
   sessions into friction digests, then consolidates across sessions with dedup
-  against existing memory/docs and frequency-gated promotion.
+  against existing memory/docs and frequency-gated promotion. Also audits
+  existing memories for stale, wrong or duplicated ones (`dream memaudit`).
   Use when the user asks to mine or learn from past sessions, "dream over my
-  logs", improve project memory/docs from experience, or run a nightly or
+  logs", improve project memory/docs from experience, audit memories for
+  drift or retired hosts, or run a nightly or
   post-work self-improvement pass. Not for reviewer-roster tuning; use
   `dream-reviewers`.
 argument-hint: "(optional) project dir, or session id to focus on"
@@ -75,15 +77,10 @@ task and Monitor notices, and Stop-hook feedback are dropped.
 <scripts>/dream memaudit --limit 3    # the 3 dirs on the box longest since audited
 ```
 
-Checks existing memories, and `bd memories` for a cwd with beads, for claims
-that may no longer hold: a term from `~/.dream/retired` (a retired host, one
-per line with the reason), a dead path, a closed bead, a broken `[[link]]` or
-MEMORY.md line, missing frontmatter, a duplicate in another dir, and a dir whose
-cwd is gone. Writes `~/.dream/box/<YYYYMMDD>-memaudit.md` with each audited
-dir's canon files (CLAUDE.md, AGENTS.md, TEAM.md, DECISIONS.md). The findings
-are leads, not verdicts: in step 3, also check every memory against that canon,
-and classify each as keep, update, merge or delete. Those go in the pending
-file as a `memory-audit` bucket; never edit or delete a memory yourself.
+Flags memories that may no longer hold (the checks are listed at the top of
+`scripts/dreamlib/memaudit.py`) and writes `~/.dream/box/<YYYYMMDD>-memaudit.md`
+with each audited dir's canon files. Terms to flag go in `~/.dream/retired`, one
+per line with the reason. The findings are leads; step 3 routes the verdicts.
 
 ## 2. Pool (stage 2a — deterministic)
 
@@ -126,6 +123,11 @@ the whole log. Then:
      **zero** here; that is the correct, honest output, not a gap to fill.
    - `product-decision` — a product decision better tracked as an issue/ticket
      (e.g. a `bd` decision) than a `DECISIONS.md` entry. NEVER agent instructions.
+   - `memory-audit` — if `dream memaudit` ran: each existing memory as keep,
+     update (with the new text), merge (into which) or delete (with the
+     evidence), after checking it against its dir's canon files. Propose only;
+     never edit a memory. (The nightly box pass sends these to the owning tab
+     instead; see `references/box-pass.md`.)
 4. Write the routed buckets to **one self-contained per-run file**:
    `~/.dream/<slug>/review/pending/<YYYYMMDD>-dream.md` (today's date; **overwrite**
    it if a run already wrote it today — latest consolidation wins, do NOT append/

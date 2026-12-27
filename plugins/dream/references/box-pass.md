@@ -41,9 +41,7 @@ options and fails.
 
 ## Audit memories
 
-Memories go stale: a rule changes in CLAUDE.md or TEAM.md and the lanes' own
-memories keep the old one (and outrank a peer who quotes the new one), a host is
-retired, a path moves, an observation was wrong. Each night audit a few dirs:
+Each night audit a few dirs:
 
 1. Run `dream memaudit --limit 3` (the `dream` script beside `dream-nightly`).
    It picks the dirs longest since audited and writes

@@ -15,7 +15,8 @@ Checks, most harmful first:
                most memories cite the bead they were learned in
   frontmatter  name, description or type missing
 and per dir: orphan (its cwd is gone), symlinked (its cwd resolves elsewhere, so a
-second dir may hold the live memories), tmp (a /tmp cwd).
+second dir may hold the live memories), tmp (a /tmp cwd), and unreadable or
+bd-unavailable when a check could not run, so a skipped check never reads as clean.
 
 For the judgment pass each audited dir also lists its canon: the CLAUDE.md,
 AGENTS.md, TEAM.md and DECISIONS.md files that outrank a memory, so a memory
@@ -34,8 +35,8 @@ from dataclasses import dataclass, field
 
 from . import config
 
-SEVERITY = {"retired": 1, "dead-path": 1, "orphan": 1,
-            "duplicate": 2, "symlinked": 2, "index": 2, "link": 3,
+SEVERITY = {"retired": 1, "dead-path": 1, "orphan": 1, "unreadable": 1,
+            "duplicate": 2, "symlinked": 2, "index": 2, "bd-unavailable": 2, "link": 3,
             "closed-bead": 3, "frontmatter": 3, "tmp": 3}
 
 _FRONT = re.compile(r"\s*---\n(.*?)\n---\n?(.*)", re.S)
@@ -79,6 +80,7 @@ def project_cwd(projdir: str) -> str | None:
     name alone can't be decoded: '/', '.' and '_' all became '-'."""
     logs = sorted(glob.glob(os.path.join(projdir, "*.jsonl")), key=os.path.getmtime,
                   reverse=True)
+    err = None
     for log in logs:
         try:
             with open(log, encoding="utf-8", errors="replace") as fh:
@@ -91,8 +93,10 @@ def project_cwd(projdir: str) -> str | None:
                         continue
                     if cwd:
                         return cwd
-        except OSError:
-            continue
+        except OSError as e:
+            err = e
+    if err:
+        raise err  # not an orphan: the log that names the cwd may be the unreadable one
     return None
 
 
@@ -104,27 +108,30 @@ def load_retired(path: str | None = None) -> list[tuple[str, str]]:
     try:
         with open(path) as fh:
             for line in fh:
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    term, _, why = line.partition(" ")
-                    out.append((term, why.strip()))
+                parts = line.split(None, 1)
+                if parts and not parts[0].startswith("#"):
+                    out.append((parts[0], parts[1].strip() if len(parts) > 1 else ""))
     except FileNotFoundError:
         pass
     return out
+
+
+class BdError(Exception):
+    pass
 
 
 def _bd(args: list[str], cwd: str):
     try:
         r = subprocess.run(["bd", *args], cwd=cwd, capture_output=True, text=True,
                            timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise BdError(f"bd {args[0]}: {e}") from e
     if r.returncode != 0:
-        return None
+        raise BdError(f"bd {args[0]} exited {r.returncode}: {r.stderr.strip()[:200]}")
     try:
         return json.loads(r.stdout or "null")
-    except ValueError:
-        return None
+    except ValueError as e:
+        raise BdError(f"bd {args[0]}: bad JSON: {e}") from e
 
 
 def has_beads(cwd: str | None) -> bool:
@@ -143,22 +150,24 @@ def bd_memories(cwd: str) -> dict:
 
 
 def canon(cwd: str | None) -> list[str]:
-    """Shared docs that outrank this dir's memories: walking up from the cwd to
-    $HOME, every CLAUDE.md, AGENTS.md and TEAM.md, plus the repo's DECISIONS.md
+    """Shared docs that outrank this dir's memories: walking up from the cwd
+    (and its real path) to $HOME, every CLAUDE.md, AGENTS.md and TEAM.md, plus the repo's DECISIONS.md
     files and ~/.claude/CLAUDE.md."""
     if not cwd or not os.path.isdir(cwd):
         return []
     home = os.path.expanduser("~")
     files = []
-    d = os.path.abspath(cwd)
-    while True:
-        for n in ("CLAUDE.md", "AGENTS.md", "TEAM.md"):
-            p = os.path.join(d, n)
-            if os.path.isfile(p):
-                files.append(p)
-        if d in (home, os.path.dirname(d)):
-            break
-        d = os.path.dirname(d)
+    # A symlinked cwd has two sets of parents; a shared doc may sit beside either.
+    for start in dict.fromkeys((os.path.abspath(cwd), os.path.realpath(cwd))):
+        d = start
+        while True:
+            for n in ("CLAUDE.md", "AGENTS.md", "TEAM.md"):
+                p = os.path.join(d, n)
+                if os.path.isfile(p):
+                    files.append(p)
+            if d in (home, os.path.dirname(d)):
+                break
+            d = os.path.dirname(d)
     files += [f for f in config.known_corpus_files(cwd) if f.endswith("DECISIONS.md")]
     files.append(os.path.join(home, ".claude", "CLAUDE.md"))
     return [f for f in dict.fromkeys(files) if os.path.isfile(f)]
@@ -174,9 +183,9 @@ def _shingles(text: str) -> set:
     return {tuple(w[i:i + 3]) for i in range(len(w) - 2)}
 
 
-def _load_dir(projdir: str) -> tuple[list[Memory], str | None]:
+def _load_dir(projdir: str) -> tuple[list[Memory], str | None, list[str]]:
     mem = os.path.join(projdir, "memory")
-    out, index = [], None
+    out, index, unreadable = [], None, []
     for root, _, files in os.walk(mem):
         for f in sorted(files):
             p = os.path.join(root, f)
@@ -184,7 +193,8 @@ def _load_dir(projdir: str) -> tuple[list[Memory], str | None]:
             try:
                 with open(p, encoding="utf-8", errors="replace") as fh:
                     text = fh.read()
-            except OSError:
+            except OSError as e:
+                unreadable.append(f"{rel}: {e.strerror or e}")
                 continue
             if rel == "MEMORY.md":
                 index = text
@@ -194,7 +204,7 @@ def _load_dir(projdir: str) -> tuple[list[Memory], str | None]:
             m = Memory(projdir, rel, "file", text, os.path.getmtime(p))
             m.front, m.body = frontmatter(text)
             out.append(m)
-    return out, index
+    return out, index, unreadable
 
 
 def _check_refs(m: Memory, retired, closed: set[str]) -> None:
@@ -225,16 +235,22 @@ def audit(projects: str = "~/.claude/projects", only: list[str] | None = None,
     want = set(only) if only is not None else set(dirs)
 
     every: list[Memory] = []
-    report = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "dirs": []}
+    report = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+              "retired": [t for t, _ in retired], "dirs": []}
     for d in dirs:
-        mems, index = _load_dir(d)
+        mems, index, unreadable = _load_dir(d)
         every += mems
         if d not in want:
             continue
-        cwd = project_cwd(d)
-        entry = {"dir": d, "cwd": cwd, "count": len(mems), "findings": [],
+        found = [{"kind": "unreadable", "detail": u} for u in unreadable]
+        try:
+            cwd = project_cwd(d)
+        except OSError as e:
+            cwd = None
+            found.append({"kind": "unreadable", "detail": f"session log: {e.strerror or e}"})
+        entry = {"dir": d, "cwd": cwd, "count": len(mems), "findings": found,
                  "canon": canon(cwd), "memories": mems}
-        if cwd is None:
+        if cwd is None and not found:
             entry["findings"].append({"kind": "orphan", "detail": "no session log names a cwd"})
         elif not os.path.isdir(cwd):
             entry["findings"].append({"kind": "orphan", "detail": f"{cwd} no longer exists"})
@@ -244,11 +260,18 @@ def audit(projects: str = "~/.claude/projects", only: list[str] | None = None,
         if cwd and cwd.startswith("/tmp/"):
             entry["findings"].append({"kind": "tmp", "detail": cwd})
 
-        closed = closed_beads(cwd) if beads and has_beads(cwd) else set()
+        closed: set[str] = set()
+        bmems: dict = {}
+        if beads and has_beads(cwd):
+            try:
+                closed, bmems = closed_beads(cwd), bd_memories(cwd)
+            except BdError as e:
+                entry["findings"].append({"kind": "bd-unavailable", "detail": str(e)})
         names = {_slug(os.path.splitext(os.path.basename(m.name))[0]) for m in mems}
         names |= {_slug(m.front["name"]) for m in mems if "name" in m.front}
+        indexed = set(_INDEX.findall(index or ""))
         if index is not None:
-            for target in sorted(set(_INDEX.findall(index))):
+            for target in sorted(indexed):
                 if "/" not in target and not os.path.exists(os.path.join(d, "memory", target)):
                     entry["findings"].append({"kind": "index",
                                               "detail": f"MEMORY.md links missing {target}"})
@@ -256,18 +279,17 @@ def audit(projects: str = "~/.claude/projects", only: list[str] | None = None,
             missing = [k for k in ("name", "description", "type") if k not in m.front]
             if missing:
                 m.add("frontmatter", "missing " + ", ".join(missing))
-            if index is not None and os.path.basename(m.name) not in index:
+            if index is not None and m.name not in indexed:
                 m.add("index", "no MEMORY.md line")
             for link in sorted(set(_LINK.findall(m.body))):
                 if _slug(link) not in names:
                     m.add("link", f"[[{link.strip()}]]")
             _check_refs(m, retired, closed)
-        if beads and has_beads(cwd):
-            for key, text in sorted(bd_memories(cwd).items()):
-                bm = Memory(cwd, key, "beads", text, None, {}, text)
-                _check_refs(bm, retired, closed)
-                every.append(bm)
-                entry["memories"].append(bm)
+        for key, text in sorted(bmems.items()):
+            bm = Memory(cwd, key, "beads", text, None, {}, text)
+            _check_refs(bm, retired, closed)
+            every.append(bm)
+            entry["memories"].append(bm)
         report["dirs"].append(entry)
 
     _duplicates(every, want)
@@ -330,7 +352,9 @@ def _row(m: Memory) -> dict:
 def render(report: dict) -> str:
     out = [f"# Memory audit, {report['generated_at']}", "",
            "Deterministic findings only. Each flagged memory still needs a judgment: "
-           "keep, update, merge or delete. Severity 1 is most likely wrong.", ""]
+           "keep, update, merge or delete. Severity 1 is most likely wrong.",
+           "Retired terms: " + (", ".join(report.get("retired") or [])
+                                or "none loaded (add them to ~/.dream/retired)"), ""]
     for e in report["dirs"]:
         if not e["findings"] and not e["memories"]:
             continue

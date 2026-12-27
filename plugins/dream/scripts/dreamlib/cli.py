@@ -265,7 +265,13 @@ def cmd_memaudit(args: argparse.Namespace) -> int:
     try:
         with open(state_path) as fh:
             state = json.load(fh)
-    except (FileNotFoundError, ValueError):
+    except FileNotFoundError:
+        state = {}
+    except ValueError as e:
+        _echo(f"memaudit: {state_path} is not JSON ({e}); starting the rotation over")
+        state = {}
+    if not isinstance(state, dict):
+        _echo(f"memaudit: {state_path} is not a JSON object; starting the rotation over")
         state = {}
     if args.dir:
         only = [os.path.abspath(os.path.expanduser(d)) for d in args.dir]
@@ -275,6 +281,17 @@ def cmd_memaudit(args: argparse.Namespace) -> int:
         only = None
     report = memaudit.audit(args.projects, only=only, beads=not args.no_beads)
     stem = os.path.join(box_dir, datetime.now().strftime("%Y%m%d") + "-memaudit")
+    # A second run today adds to today's report: its dirs are already marked audited.
+    earlier = []
+    try:
+        with open(stem + ".json") as fh:
+            earlier = json.load(fh)["dirs"]
+    except FileNotFoundError:
+        pass
+    except (ValueError, KeyError, TypeError) as e:
+        _echo(f"memaudit: today's {stem}.json is unreadable ({e!r}); replacing it")
+    now = {e["dir"] for e in report["dirs"]}
+    report["dirs"] += [e for e in earlier if isinstance(e, dict) and e.get("dir") not in now]
     with open(stem + ".json", "w") as fh:
         json.dump(report, fh, indent=2)
     with open(stem + ".md", "w") as fh:
@@ -284,8 +301,12 @@ def cmd_memaudit(args: argparse.Namespace) -> int:
     with open(state_path + ".tmp", "w") as fh:
         json.dump(state, fh, indent=2, sort_keys=True)
     os.replace(state_path + ".tmp", state_path)
-    flagged = sum(e["flagged"] for e in report["dirs"])
-    _echo(f"memaudit: {len(report['dirs'])} dirs, {flagged} memories flagged -> {stem}.md")
+    flagged = sum(e["flagged"] for e in report["dirs"] if e["dir"] in now)
+    _echo(f"memaudit: {len(now)} dirs, {flagged} memories flagged -> {stem}.md")
+    missing = sorted(set(only or []) - now)
+    if missing:
+        _echo("memaudit: not audited, no memory/ dir: " + ", ".join(missing))
+        return 1
     return 0
 
 
