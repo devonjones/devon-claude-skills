@@ -22,8 +22,13 @@ agent-browser skills get core
 ```
 
 Load its references (`--ref commands`, `--ref authentication`, and so on)
-only when you need them. The rules below are this house's additions;
-where they differ from the guide, follow these.
+only when you need them. `agent-browser skills list` shows the other bundled
+skills, and `agent-browser skills get <name>` loads one: for example `dogfood`
+(exploratory testing of a web app), `derive-client` (build a client from a
+site's internal API) or `electron` (drive desktop apps).
+
+The rules below are this house's additions; where they differ from a bundled
+skill, follow these.
 
 If it isn't installed: `brew install agent-browser`, then `agent-browser
 install` (downloads Chrome for Testing into `~/.agent-browser`). If `open`
