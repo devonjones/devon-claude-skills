@@ -131,10 +131,11 @@ def test_a_bad_record_is_reported_and_skipped(home, capfd):
     _write(jobs / "list.json", "[]")
     _write(jobs / "partial.json", '{"ticket": "x"}')
     (jobs / "folder.json").mkdir()
-    for field, value in {"closed_at": "yesterday", "on": None, "tree": 5, "conversation": 5}.items():
+    for field, value in {"closed_at": "yesterday", "on": None, "tree": "", "repo": 5, "ticket": 5,
+                         "conversation": 5}.items():
         _job(home, f"bad-{field}", **{field: value})
     assert list(_box(home)[1]) == ["good"]
-    assert capfd.readouterr().err.count("ticket record unreadable") == 8
+    assert capfd.readouterr().err.count("ticket record unreadable") == 10
 
 
 def test_an_unreadable_agy_transcript_is_reported(home, capfd):
@@ -159,11 +160,12 @@ def test_models_and_subagents(home, capfd):
         _write(home / log[:-6] / f"subagents/workflows/w{i}/a.meta.json", json.dumps({"model": model, "agentType": kind}))
     _write(home / log[:-6] / "subagents/bad.meta.json", "[")
     _write(home / log[:-6] / "subagents/list.meta.json", "[]")
+    (home / log[:-6] / "subagents/folder.meta.json").mkdir()
     _write(home / log[:-6] / "subagents/untyped.meta.json", '{"model": "s"}')
     (s,) = _box(home)[0]["/home/someone/x"]
     assert s["models"] == ["big", "small"]
     assert s["subagents"] == {"s": {"Explore": 2, "Plan": 1, "unknown": 1}, "unknown": {"Plan": 1}}
-    assert "2 subagent records unreadable" in capfd.readouterr().err
+    assert "3 subagent records unreadable" in capfd.readouterr().err
 
 
 def test_no_jobs_folder(tmp_path, monkeypatch):

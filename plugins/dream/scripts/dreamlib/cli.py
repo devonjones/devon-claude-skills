@@ -179,11 +179,11 @@ def _subagents(log: str) -> dict[str, dict[str, int]]:
         try:
             with open(f) as fh:
                 meta = json.load(fh)
-            by_type = counts.setdefault(meta.get("model") or "unknown", {})
+            by_type = counts.setdefault(str(meta.get("model") or "unknown"), {})
+            kind = str(meta.get("agentType") or "unknown")
         except (OSError, ValueError, AttributeError):
             bad += 1
             continue
-        kind = meta.get("agentType") or "unknown"
         by_type[kind] = by_type.get(kind, 0) + 1
     if bad:
         _echo(f"  {bad} subagent records unreadable, not counted: {folder}")

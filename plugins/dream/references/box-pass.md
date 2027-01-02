@@ -78,14 +78,16 @@ worker and model, verdict, evidence (session id, PR).
    skill, read fresh each night, because that rule changes. Where it wants a
    cheaper plan used up, a slightly weaker but correct result is **fits**.
 
-These rules replace Deliver's routes for model-choice findings. Log each one sent
-in `delivered.md`, and file no bead.
+These rules replace Deliver's for model-choice findings, and `routing.md` doesn't
+apply to them. File no bead. Log each one sent in the `delivered.md` of the
+ticket's repo; where the box file has no `slug` for it, use the repo folder's name.
 
-- **too weak** or **too strong**: send when two tickets of the same kind and model
-  agree, to the PM in the job's `pm` and to mission-control. Until then the
+- **too weak** or **too strong**: send when two ledger lines for the same kind and
+  model agree, to the PM in the job's `pm` and to mission-control. Until then the
   ledger line is enough.
-- A report that claims a check that wasn't run: send the first one, to both.
-- **bad task**: send the first one, to the PM only.
+- A report that claims a check that wasn't run: send every case, to both.
+- **bad task**: send every case, to the PM only.
+- A case from a session without a ticket has no PM: send it to mission-control only.
 
 Propose; never edit the skill, its grades or a PM's files.
 
