@@ -78,7 +78,7 @@ task and Monitor notices, and Stop-hook feedback are dropped.
 ### Memory audit (`dream memaudit`)
 
 ```bash
-<scripts>/dream memaudit --dir ~/.claude/projects/$(pwd | tr /._ ---)
+<scripts>/dream memaudit --dir ~/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')
 <scripts>/dream memaudit --limit 3    # the 3 dirs on the box longest since audited
 ```
 

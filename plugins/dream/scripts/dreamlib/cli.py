@@ -173,6 +173,7 @@ def _subagents(log: str) -> dict[str, dict[str, int]]:
     """How many subagents a session started, by model and agent type. Reads only the
     small meta files: a busy box has thousands of subagent logs a week."""
     counts: dict[str, dict[str, int]] = {}
+    bad = 0
     folder = os.path.join(glob.escape(os.path.splitext(log)[0]), "subagents")
     for f in glob.glob(os.path.join(folder, "**", "*.meta.json"), recursive=True):
         try:
@@ -180,9 +181,12 @@ def _subagents(log: str) -> dict[str, dict[str, int]]:
                 meta = json.load(fh)
             by_type = counts.setdefault(meta.get("model") or "unknown", {})
         except (OSError, ValueError, AttributeError):
+            bad += 1
             continue
         kind = meta.get("agentType") or "unknown"
         by_type[kind] = by_type.get(kind, 0) + 1
+    if bad:
+        _echo(f"  {bad} subagent records unreadable, not counted: {folder}")
     return counts
 
 
@@ -267,9 +271,10 @@ def cmd_box(args: argparse.Namespace) -> int:
     box_dir = os.path.join(dream_root, "box")
     os.makedirs(box_dir, exist_ok=True)
     manifest = os.path.join(box_dir, datetime.now().strftime("%Y%m%d") + "-box.json")
+    recent = tickets.recent(jobs, projects, _echo)
     with open(manifest, "w") as fh:
         json.dump({"generated_at": _now(), "days": args.days, "repos": ordered,
-                   "tickets": tickets.recent(jobs, projects)}, fh, indent=2)
+                   "tickets": recent}, fh, indent=2)
 
     for r in ordered:
         corr = sum(s["corrections"] for s in r["sessions"])

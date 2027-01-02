@@ -3,6 +3,7 @@ box file lists each ticket with the history that exists."""
 
 import json
 import os
+import subprocess
 import time
 
 import pytest
@@ -129,18 +130,40 @@ def test_a_bad_record_is_reported_and_skipped(home, capfd):
     _write(jobs / "broken.json", "{")
     _write(jobs / "list.json", "[]")
     _write(jobs / "partial.json", '{"ticket": "x"}')
+    (jobs / "folder.json").mkdir()
+    for field, value in {"closed_at": "yesterday", "on": None, "tree": 5, "conversation": 5}.items():
+        _job(home, f"bad-{field}", **{field: value})
     assert list(_box(home)[1]) == ["good"]
-    assert capfd.readouterr().err.count("ticket record unreadable") == 3
+    assert capfd.readouterr().err.count("ticket record unreadable") == 8
 
 
-def test_models_and_subagents(home):
+def test_an_unreadable_agy_transcript_is_reported(home, capfd):
+    _job(home, "T-1", on="agy-gemini")
+    (home / ".gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl").mkdir(parents=True)
+    assert _box(home)[1]["T-1"]["transcripts"] == []
+    assert "transcript unreadable" in capfd.readouterr().err
+
+
+def test_a_job_started_from_a_subfolder_counts_for_the_main_repo(home, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    job = _job(home, "T-1", repo=str(repo / "sub"))
+    _claude(home, job["tree"])
+    assert list(_box(home)[0]) == [str(repo)]
+
+
+def test_models_and_subagents(home, capfd):
     log = _claude(home, "/home/someone/x", models=["big", "<synthetic>", "small", "big"])
     for i, (model, kind) in enumerate([("s", "Explore"), ("s", "Explore"), ("s", "Plan"), (None, "Plan")]):
         _write(home / log[:-6] / f"subagents/workflows/w{i}/a.meta.json", json.dumps({"model": model, "agentType": kind}))
     _write(home / log[:-6] / "subagents/bad.meta.json", "[")
+    _write(home / log[:-6] / "subagents/list.meta.json", "[]")
+    _write(home / log[:-6] / "subagents/untyped.meta.json", '{"model": "s"}')
     (s,) = _box(home)[0]["/home/someone/x"]
     assert s["models"] == ["big", "small"]
-    assert s["subagents"] == {"s": {"Explore": 2, "Plan": 1}, "unknown": {"Plan": 1}}
+    assert s["subagents"] == {"s": {"Explore": 2, "Plan": 1, "unknown": 1}, "unknown": {"Plan": 1}}
+    assert "2 subagent records unreadable" in capfd.readouterr().err
 
 
 def test_no_jobs_folder(tmp_path, monkeypatch):

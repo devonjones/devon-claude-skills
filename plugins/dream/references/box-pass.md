@@ -5,6 +5,8 @@ box file that `dream box` just wrote, from the skills repo (`DREAM_REPO`, the
 run's working directory). Per-repo memory capture already works; the gap is
 lessons that recur across repos and never spread, so most nights file nothing.
 
+**Contents:** Bookkeeping · Mine · Judge model choice · Audit memories · Deliver
+
 ## Bookkeeping
 
 - Start with `bd dolt pull` in the skills repo.
@@ -69,16 +71,23 @@ worker and model, verdict, evidence (session id, PR).
      weak" until you know why it was abandoned.
 4. In ordinary sessions, look for the same signs: `models` changing partway, the
    human commenting on the model, or a session redoing what its subagent
-   returned. These go in the ledger only when there is a concrete case. A
-   subagent's model alone (`subagents`) is not a sign.
+   returned. These go in the ledger only when there is a concrete case, with
+   "session" in place of the ticket. A subagent's model alone (`subagents`) is
+   not a sign.
 5. Judge against the "Pick the worker" section of the installed ticket-worker
    skill, read fresh each night, because that rule changes. Where it wants a
    cheaper plan used up, a slightly weaker but correct result is **fits**.
 
-Send a finding when two tickets of the same kind and model agree, to the PM in
-the job's `pm` and to mission-control. Send at once, to both, a report that
-claims a check that wasn't run. Send a **bad task** to the PM only. Propose;
-never edit the skill, its grades or a PM's files.
+These rules replace Deliver's routes for model-choice findings. Log each one sent
+in `delivered.md`, and file no bead.
+
+- **too weak** or **too strong**: send when two tickets of the same kind and model
+  agree, to the PM in the job's `pm` and to mission-control. Until then the
+  ledger line is enough.
+- A report that claims a check that wasn't run: send the first one, to both.
+- **bad task**: send the first one, to the PM only.
+
+Propose; never edit the skill, its grades or a PM's files.
 
 ## Audit memories
 
