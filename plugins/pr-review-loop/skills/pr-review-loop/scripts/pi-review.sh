@@ -26,7 +26,8 @@
 # back, and a model with no plan or no reading counts as on pace; ties keep the
 # configured order. Nothing is skipped for being near or past the limit: past
 # it the plan bills overage, and the model just sorts last. Plans read: zai
-# (weekly window, Z.ai quota API) and qwen-token-plan (monthly, bl CLI).
+# (weekly window, Z.ai quota API), qwen-token-plan (monthly, bl CLI) and agy
+# (weekly, `agy usage`).
 #
 # --replay: review a historical commit for eval-reviewer.sh. No head check; the
 # diff is the PR's base..<sha>, computed locally. Prior comments come from
@@ -109,15 +110,16 @@ mkdir -p "$RUNS_DIR" && find "$RUNS_DIR" -name '*.jsonl' -mtime +7 -delete 2>/de
 SANDBOX="${PI_REVIEW_SANDBOX:-docker}"
 [[ "$SANDBOX" == docker || "$SANDBOX" == host ]] || { echo "Error: PI_REVIEW_SANDBOX must be docker or host" >&2; exit 1; }
 CONTAINER="pi-review-$$-$RANDOM"
-MODEL="" ENGINE=pi STATUS="failed" TRIED=()
+MODEL="" STATUS="failed" TRIED=()
 finish() {
     local rc=$?
     # Cleanup must never change the outcome: no ERR trap, no errexit here.
     trap - ERR; set +e
+    local engine=pi; [[ "$MODEL" == agy/* ]] && engine=agy
     docker rm -f "$CONTAINER" >/dev/null 2>&1
     # Replays are evaluation, not firings; only a live run gets a marker.
     [[ "$REPLAY" == true ]] || "$SCRIPT_DIR/emit-dream-marker.sh" reviewer-fired pr="$PR" \
-        reviewer="$AGENT" engine="$ENGINE" model="$MODEL" tried="${TRIED[*]:-}" sha="$SHA" \
+        reviewer="$AGENT" engine="$engine" model="$MODEL" tried="${TRIED[*]:-}" sha="$SHA" \
         status="$STATUS" exit="$rc"
     rm -rf -- "$T" 2>/dev/null || echo "Warning: could not remove $T" >&2
     exit "$rc"
@@ -296,8 +298,8 @@ MODELS_JSON="${PI_REVIEW_MODELS_JSON:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/mo
 
 # For a harness without the Pi review tools: the same prompt with host paths,
 # and the report as structured output.
-structured_prompt() {   # <file>
-    sed -e "s|/review/|$T/review/|g" -e "s|^/work (your cwd)|Your working directory|" \
+structured_prompt() {   # <file> <how to name the working directory>
+    sed -e "s|/review/|$T/review/|g" -e "s|^/work (your cwd)|$2|" \
         -e '/^3\. Report through your tools/,$d' "$T/review/prompt.md" > "$1"
     printf '%s\n' '3. Return your report as the structured output: every finding (severity P1|P2|P3, a file' \
         '   from your scope, a line in the new file inside a diff hunk, title, body) and every' \
@@ -318,7 +320,7 @@ claude_replay() {
     local cm="${MODEL#claude}"; cm="${cm#:}"; cm="${cm:-$(jq -r '.model // empty' <<<"$AGENT_JSON")}"
     command -v claude >/dev/null || { echo "Error: claude CLI not found" >&2; return 1; }
     git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
-    structured_prompt "$T/review/prompt-claude.md"
+    structured_prompt "$T/review/prompt-claude.md" "Your working directory"
     local START=$SECONDS rc
     set +e; trap - ERR
     # Invocation shape follows Fleet's vigil ephemeral sessions (one-shot -p,
@@ -361,31 +363,39 @@ claude_replay() {
 # One headless Antigravity run (agy/<model>), on your agy login and its plan.
 # It runs on the host: agy's sandbox keeps the network from shell commands, but
 # not your files, so PR code can read them (as with PI_REVIEW_SANDBOX=host).
+# It starts one level above the PR's tree, which is never --add-dir'ed: agy runs
+# the hooks and MCP servers in a workspace's .agents (or .agent, _agents, _agent)
+# at once, unasked and unsandboxed, and ignores them below the workspace's root.
 # Returns 0 reported, 1 no valid report, 2 provider failure.
 agy_review() {
     command -v agy >/dev/null || { echo "Skipping $MODEL: agy not found" >&2; TRIED+=("$MODEL:no-agy"); return 2; }
     git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
-    structured_prompt "$T/review/prompt-agy.md"
+    structured_prompt "$T/review/prompt-agy.md" "$T/work (cd there first)"
+    REPORT=""
     local START=$SECONDS rc why keep=() v
     # SSH_CONNECTION, or else the desktop session, tells agy where its login is.
     for v in HOME PATH USER LANG TMPDIR SSH_CONNECTION DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR; do
         [[ -z "${!v:-}" ]] || keep+=("$v=${!v}")
     done
     set +e; trap - ERR
-    (cd "$T/work" && run_timeout 30 "$TIMEOUT" env -i "${keep[@]}" agy \
+    (cd "$T" && run_timeout 30 "$TIMEOUT" env -i "${keep[@]}" agy \
         -p "Read $T/review/prompt-agy.md and do exactly what it says. It is your full brief." \
         --model "${MODEL#agy/}" --mode auto --sandbox --add-dir "$T/review" \
         --output-format json --json-schema "$REPORT_SCHEMA" < /dev/null > "$T/agy.out" 2> "$T/agy.err")
     rc=$?
     set -e; trap "$ON_ERR" ERR
     SECS=$((SECONDS - START))
-    # agy exits 0 with status SUCCESS even when a refused permission ended the
-    # review, so only a complete report counts.
-    REPORT="$(jq -ce '.structured_output | select(type == "object" and (.findings | type == "array"))
+    # Only a finished run's complete report counts. agy also exits 0 with status
+    # SUCCESS when a refused permission ended the review, so an empty report
+    # from a run that was refused something is no report.
+    [[ "$rc" -ne 0 ]] || REPORT="$(jq -ce 'select(.status == "SUCCESS")
+        | (.denied_actions // [] | length > 0) as $denied
+        | .structured_output | select(type == "object" and (.findings | type == "array"))
         | .reopens //= []
         | select(all(.findings[]; (.severity | IN("P1","P2","P3")) and (.file | type == "string")
             and (.line | type == "number" and . >= 1) and (.title | type == "string") and (.body | type == "string")))
-        | select(all(.reopens[]; (.comment_id | type == "number") and (.reason | type == "string")))' \
+        | select(all(.reopens[]; (.comment_id | type == "number") and (.reason | type == "string")))
+        | select(($denied | not) or (.findings + .reopens | length > 0))' \
         "$T/agy.out" 2>/dev/null)" || REPORT=""
     if [[ -n "$REPORT" ]]; then
         TRIED+=("$MODEL")
@@ -394,11 +404,11 @@ agy_review() {
         return 0
     fi
     why="$(jq -r 'select(.status != "SUCCESS") | .error // .status // empty | tostring' "$T/agy.out" 2>/dev/null || true)"
-    [[ -n "$why" || "$rc" -eq 0 || "$rc" -eq 124 ]] || why="agy exit $rc: $(tail -n 1 "$T/agy.err")"
-    if grep -qiE 'quota|(usage|rate|weekly|5-hour|five.hour) limit|resource.?exhausted|overloaded|unavailable|authenticat|unauthori[sz]ed|permission_denied|unknown model|(model|models).*not (found|available|recogni[sz]ed)|invalid model' <<<"$why"; then
+    [[ -n "$why" || "$rc" -eq 0 || "$rc" -eq 124 ]] || why="agy exit $rc: $(tail -n 5 "$T/agy.err" | paste -sd' ' -)"
+    if grep -qiE 'quota|(usage|weekly|5-hour|five.hour) limit|rate.?limit|too many requests|http.?429|resource.?exhausted|out of (ai )?credits|no capacity|overloaded|unavailable|authenticat|unauthori[sz]ed|not (logged|signed) in|sign.?in required|permission_denied|not available in your location|no such host|network is unreachable|connection (refused|reset)|ECONN|ENOTFOUND|ETIMEDOUT|unknown model|(model|models).*not (found|available|recogni[sz]ed)|invalid model' <<<"$why"; then
         echo "Provider failure on $MODEL: $why" >&2
         TRIED+=("$MODEL:provider-error")
-        if grep -qiE 'quota|limit|exhausted' <<<"$why"; then
+        if grep -qiE 'quota|limit|exhausted|too many requests|http.?429|credits' <<<"$why"; then
             mkdir -p "$EXHAUSTED_DIR" && printf '%s\n' "$why" > "$EXHAUSTED_DIR/$(plan_of "$MODEL")"
         fi
         return 2
@@ -450,12 +460,11 @@ for MODEL in ${CHAIN[@]+"${CHAIN[@]}"}; do
         TRIED+=("$MODEL:skipped"); continue
     fi
     if [[ "$MODEL" == agy/* ]]; then
-        ENGINE=agy
         agy_review && break
         [[ $? -eq 2 ]] && continue
         exit 3
     fi
-    ENGINE=pi DOCKER_ENV=()
+    DOCKER_ENV=()
     if [[ -n "${PI_REVIEW_ENV_FILE:-}" ]]; then
         [[ -r "$PI_REVIEW_ENV_FILE" ]] || { echo "Error: PI_REVIEW_ENV_FILE not readable: $PI_REVIEW_ENV_FILE" >&2; exit 1; }
         DOCKER_ENV=(--env-file "$PI_REVIEW_ENV_FILE")

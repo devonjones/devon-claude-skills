@@ -71,6 +71,8 @@ GH
 cat > "$T/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 [[ "$1" == rm && -n "${FAKE_DOCKER_RM_FAIL:-}" ]] && exit 1
+[[ "$1 $2" == "image inspect" && -n "${FAKE_NO_IMAGE:-}" ]] && exit 1
+[[ "$1" == build ]] && echo build >> "$DOCKER_LOG.args"
 [[ "$1" == run ]] || exit 0
 printf '%s\n' "$*" >> "$DOCKER_LOG.args"
 if [[ -n "${FAKE_LOCK_SCRATCH:-}" ]]; then   # leave the wrapper an unremovable scratch dir
@@ -486,10 +488,10 @@ D="$(dirname "$0")/.."
 [[ "$1" == usage ]] && { cat "$D/agy.usage" 2>/dev/null; exit 0; }
 printf '%s\n' "$*" > "$D/agy.log"; env | cut -d= -f1 > "$D/agy.env"; pwd > "$D/agy.pwd"
 cp "$(sed -n 's/.*Read \([^ ]*\) and do.*/\1/p' <<<"$*" | head -1)" "$D/agy.prompt"
-cat "$D/agy.says"; exit "$(cat "$D/agy.rc")"
+cat "$D/agy.err" >&2 2>/dev/null; cat "$D/agy.says"; exit "$(cat "$D/agy.rc")"
 AGY
 chmod +x "$T/bin/agy"
-agy_says(){ printf '%s\n' "$1" > "$T/agy.says"; echo "${2:-0}" > "$T/agy.rc"; rm -f "$T/agy.log" "$T/cache/exhausted/"agy-*; }
+agy_says(){ printf '%s\n' "$1" > "$T/agy.says"; echo "${2:-0}" > "$T/agy.rc"; printf '%s\n' "${3:-}" > "$T/agy.err"; rm -f "$T/agy.log" "$T/cache/exhausted/"agy-*; }
 finding(){ jq -nc --arg s "$1" --arg f "$2" '{status: "SUCCESS", structured_output: {findings: [{severity: $s, file: $f, line: 1, title: "t", body: "b"}]},
     usage: {input_tokens: 10, output_tokens: 5, cache_read_tokens: 100}}'; }
 conf(){ mkdir -p "$REPO/.reviewers"; printf '{"disabled": ["code-reviewer", "silent-failure-hunter", "pr-test-analyzer", "comment-analyzer", "type-design-analyzer", "code-simplifier"], "pi": %s}\n' "$1" > "$REPO/.reviewers/config.json"; }
@@ -506,27 +508,54 @@ MY_SECRET=x run claude-agent
 grep -q -- '--model gemini-4-neon-high --mode auto --sandbox' "$T/agy.log" && ! grep -q skip-permissions "$T/agy.log" \
     && ok "agy keeps its own sandbox and permission checks" || bad "args: $(cat "$T/agy.log")"
 ! grep -qE '^(MY_SECRET|[A-Z_]*API_KEY)$' "$T/agy.env" && grep -q '^HOME$' "$T/agy.env" && ok "no keys in agy's environment" || bad "env: $(paste -sd' ' "$T/agy.env")"
-[[ "$(cat "$T/agy.pwd")" != "$REPO"* ]] && grep -q 'structured output' "$T/agy.prompt" && ! grep -qE 'report_finding|(^|[^a-zA-Z0-9.])/review/' "$T/agy.prompt" \
-    && ok "agy works in the scratch copy, on a prompt with host paths and no Pi tools" || bad "pwd $(cat "$T/agy.pwd")"
+W="$(cat "$T/agy.pwd")"   # above the PR's tree: agy runs a workspace's own hooks
+[[ "$W" != "$REPO"* && "$W" != */work ]] && grep -qF "$W/work (cd there first)" "$T/agy.prompt" && ! grep -qE -- '--add-dir [^ ]*/work' "$T/agy.log" \
+    && ok "the PR's tree is not agy's workspace" || bad "pwd $W args: $(cat "$T/agy.log")"
+[[ "$W" != "$REPO"* ]] && grep -q 'structured output' "$T/agy.prompt" && ! grep -qE 'report_finding|(^|[^a-zA-Z0-9.])/review/' "$T/agy.prompt" \
+    && ok "agy works in the scratch copy, on a prompt with host paths and no Pi tools" || bad "pwd $W"
 jq -e 'select(.engine == "agy")' "$T/dream/markers/pr-review-loop.jsonl" >/dev/null 2>&1 && ok "the firing marker names agy" || bad "marker: $(tail -1 "$T/dream/markers/pr-review-loop.jsonl")"
 agy_says "$(finding P2 other.py)"; run claude-agent
 jq -e '(.report.findings | length) == 0 and (.dropped | length) == 1' <<<"$OUT" >/dev/null && ok "a finding out of scope is dropped, and said" || bad "out=$OUT"
 # expected exit | agy's exit | its answer: 3 = a strike, 0 with model zai = the chain went on
 says zai/glm-5.1 "$EMPTY"
-while IFS='|' read -r want rc say; do
-    agy_says "$say" "$rc"; run claude-agent
+while IFS='|' read -r want rc say err; do
+    agy_says "$say" "$rc" "$err"; run claude-agent
     got="$RC $(jq -r '.model // empty' <<<"$OUT" 2>/dev/null)"
-    [[ "$got" == "$want" ]] && ok "$want: $say" || bad "got '$got', want '$want': $say"
+    [[ "$got" == "$want" ]] && ok "$want: $say $err" || bad "got '$got', want '$want': $say $err"
 done <<SAYS
 3 |0|{"status": "SUCCESS", "response": "", "denied_actions": [{"action": "command"}]}
 3 |0|$(finding P9 src/a.py)
 3 |0|not json
+3 |0|$(finding P2 src/a.py | jq -c 'del(.structured_output.findings[0].line)')
+3 |0|{"status": "SUCCESS", "structured_output": {"findings": [], "reopens": [{"comment_id": "5", "reason": "r"}]}}
+3 |0|{"status": "SUCCESS", "denied_actions": [{"action": "command"}], "structured_output": {"findings": []}}
+0 $NEON|0|$(finding P2 src/a.py | jq -c '.denied_actions = [{action: "command"}]')
+3 |1|{"status": "ERROR", "error": "stream interrupted", "structured_output": {"findings": []}}
+3 |0|{"status": "CANCELED", "structured_output": {"findings": []}}
+3 |124|$(finding P2 src/a.py)
+3 |124||service unavailable
+0 zai/glm-5.1|1||not authenticated
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "You are not logged in"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "dial tcp: lookup example.invalid: no such host"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "HTTP 429 Too Many Requests"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "RATE_LIMIT_EXCEEDED"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "RESOURCE_EXHAUSTED: weekly limit reached", "structured_output": {"findings": []}}
 3 |1|{"status": "ERROR", "error": "context window exceeded at line 429"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "authentication failed or timed out"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "invalid model selection (--model x): model x is not recognized as a known model"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "RESOURCE_EXHAUSTED: weekly limit reached"}
 SAYS
 [[ -e "$T/cache/exhausted/agy-gemini" ]] && ok "a used-up quota marks Gemini's share of agy" || bad "no marker"
+[[ "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl" | jq -r .engine)" == pi ]] && ok "after agy, a Pi report's marker names pi" || bad "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl")"
+agy_says '{"status": "ERROR", "error": "authentication failed"}' 1; run claude-agent
+[[ -z "$(ls "$T/cache/exhausted/" | grep '^agy-')" ]] && ok "a failed login marks no plan as used up" || bad "$(ls "$T/cache/exhausted/")"
+conf '{"antigravity": true, "agents": {"claude-agent": ["agy/claude-x", "claude"]}}'
+agy_says '{"status": "ERROR", "error": "quota exceeded"}' 1; FAKE_NO_IMAGE=1 run claude-agent
+[[ "$RC" -eq 5 && -e "$T/cache/exhausted/agy-3p" && ! -e "$T/cache/exhausted/agy-gemini" ]] && ok "another maker's quota marks only its own share" || bad "rc=$RC $(ls "$T/cache/exhausted/")"
+! grep -q '^build' "$T/docker.log.args" && ok "no image is built for agy and claude" || bad "built"
+conf "{\"antigravity\": true, \"agents\": {\"claude-agent\": [\"$NEON\", \"zai/glm-5.1\", \"claude\"]}}"
+agy_says "$(finding P2 src/a.py)"; FAKE_NO_IMAGE=1 run claude-agent
+grep -q '^build' "$T/docker.log.args" && ok "a chain that may reach Pi builds its image" || bad "rc=$RC not built"
 agy_says '{"status": "SUCCESS", "denied_actions": [{"action": "command"}]}'; run claude-agent
 grep -q 'refused to agy: command' "$T/err" && ok "a refused permission is named" || bad "err: $(cat "$T/err")"
 
@@ -547,6 +576,7 @@ conf '{"antigravity": true}'
 [[ "$(roster "$T/user.json")" == "[\"pi\",[\"$NEON\",\"zai/glm-5.1\"]]" ]] && ok "where the repo allows it, the per-user chain holds" || bad "$(roster "$T/user.json")"
 rm -rf "$REPO/.reviewers"
 [[ "$(cfgerr "{\"pi\": {\"agents\": {\"x\": [\"zai/a\", \"$NEON\"]}}}")" == *"set .antigravity to true"* ]] && ok "agy in a chain needs .antigravity" || bad "accepted"
+[[ "$(cfgerr "{\"pi\": {\"all\": true, \"model\": \"$NEON\"}}")" == *"set .antigravity to true"* ]] && ok "so does agy as the default model" || bad "accepted"
 [[ "$(cfgerr '{"pi": {"antigravity": "yes"}}')" == *".antigravity must be a boolean"* ]] && ok "non-boolean .antigravity rejected" || bad "accepted"
 cfg "{\"pi\": {\"antigravity\": true, \"all\": true, \"model\": \"$NEON\"}}" && ok "allowed agy chain accepted" || bad "rejected"
 
