@@ -168,8 +168,14 @@ qwen_pace() {
 }
 # agy's Gemini models share one quota, and the others (3p) another. An unused window has no reset time.
 plan_of() { case "$1" in agy/gemini*) echo agy-gemini ;; agy/*) echo agy-3p ;; *) echo "${1%%/*}" ;; esac; }
+# agy always runs without your keys and outside the PR's tree (see agy_review).
+# SSH_CONNECTION, or else the desktop session, tells it where its login is.
+AGY_ENV=()
+for v in HOME PATH USER LANG TMPDIR SSH_CONNECTION DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR; do
+    [[ -z "${!v:-}" ]] || AGY_ENV+=("$v=${!v}")
+done
 agy_pace() {
-    run_timeout 5 20 agy usage --json 2>/dev/null | jq -c --arg id "$1-weekly" '
+    (cd "$T" && run_timeout 5 20 env -i "${AGY_ENV[@]}" agy usage --json 2>/dev/null) | jq -c --arg id "$1-weekly" '
         [.command.data.groups[].buckets[] | select(.id == $id)][0]
         | {used: (1 - .remaining_fraction),
            elapsed: (if .reset_time then 1 - ((.reset_time | fromdateiso8601) - now) / (7 * 86400) else 0 end)}' 2>/dev/null
@@ -372,13 +378,9 @@ agy_review() {
     git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
     structured_prompt "$T/review/prompt-agy.md" "$T/work (cd there first)"
     REPORT=""
-    local START=$SECONDS rc why keep=() v
-    # SSH_CONNECTION, or else the desktop session, tells agy where its login is.
-    for v in HOME PATH USER LANG TMPDIR SSH_CONNECTION DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR; do
-        [[ -z "${!v:-}" ]] || keep+=("$v=${!v}")
-    done
+    local START=$SECONDS rc why
     set +e; trap - ERR
-    (cd "$T" && run_timeout 30 "$TIMEOUT" env -i "${keep[@]}" agy \
+    (cd "$T" && run_timeout 30 "$TIMEOUT" env -i "${AGY_ENV[@]}" agy \
         -p "Read $T/review/prompt-agy.md and do exactly what it says. It is your full brief." \
         --model "${MODEL#agy/}" --mode auto --sandbox --add-dir "$T/review" \
         --output-format json --json-schema "$REPORT_SCHEMA" < /dev/null > "$T/agy.out" 2> "$T/agy.err")
@@ -415,9 +417,9 @@ agy_review() {
         return 2
     fi
     TRIED+=("$MODEL")
-    echo "Error: $MODEL gave no valid report (agy exit $rc; 124 = timeout after ${TIMEOUT}s)${why:+: $why}" >&2
+    echo "Error: $MODEL gave no valid report (agy exit $rc; 124 or 137 = timeout after ${TIMEOUT}s)${why:+: $why}" >&2
     jq -r '.denied_actions // [] | map(.action) | select(length > 0) | "refused to agy: " + join(", ")' "$T/agy.out" >&2 2>/dev/null || true
-    tail -n 20 "$T/agy.err" >&2
+    tail -n 20 "$T/agy.err" >&2; { jq -r '.response // empty' "$T/agy.out" 2>/dev/null || cat "$T/agy.out"; } | tail -n 20 >&2
     return 1
 }
 

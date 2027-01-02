@@ -486,7 +486,7 @@ cat > "$T/bin/agy" <<'AGY'
 #!/usr/bin/env bash
 # The run's environment is stripped, so the log and the answers are found next to this script.
 D="$(dirname "$0")/.."
-[[ "$1" == usage ]] && { cat "$D/agy.usage" 2>/dev/null; exit 0; }
+[[ "$1" == usage ]] && { pwd > "$D/agy.usage.pwd"; env | cut -d= -f1 > "$D/agy.usage.env"; cat "$D/agy.usage" 2>/dev/null; exit 0; }
 printf '%s\n' "$*" > "$D/agy.log"; env | cut -d= -f1 > "$D/agy.env"; pwd > "$D/agy.pwd"
 cp "$(sed -n 's/.*Read \([^ ]*\) and do.*/\1/p' <<<"$*" | head -1)" "$D/agy.prompt"
 cat "$D/agy.err" >&2 2>/dev/null; cat "$D/agy.says"; exit "$(cat "$D/agy.rc")"
@@ -501,14 +501,15 @@ roster(){ (cd "$REPO" && PR_REVIEW_LOOP_TEST_CHANGED_FILES=src/a.py PR_REVIEW_LO
 NEON=agy/gemini-4-neon-high
 conf "{\"antigravity\": true, \"agents\": {\"claude-agent\": [\"$NEON\", \"zai/glm-5.1\", \"claude\"]}}"
 agy_says "$(finding P2 src/a.py)"
-MY_SECRET=x run claude-agent
+MY_SECRET=x SSH_CONNECTION="1 2 3 4" DBUS_SESSION_BUS_ADDRESS=x run claude-agent
 [[ "$RC" -eq 0 ]] && jq -e --arg m "$NEON" '.model == $m and (.report.findings | length) == 1 and .report.reopens == []
     and .usage == {input: 10, output: 5, cacheRead: 100, cacheWrite: 0, usd: 0, billing: "subscription"}' <<<"$OUT" >/dev/null \
     && ok "agy reports through structured output" || bad "rc=$RC out=$OUT err=$(tail -3 "$T/err")"
 [[ ! -s "$T/docker.log" ]] && ok "no docker for agy" || bad "docker ran: $(ran)"
 grep -q -- '--model gemini-4-neon-high --mode auto --sandbox' "$T/agy.log" && ! grep -q skip-permissions "$T/agy.log" \
     && ok "agy keeps its own sandbox and permission checks" || bad "args: $(cat "$T/agy.log")"
-! grep -qE '^(MY_SECRET|[A-Z_]*API_KEY)$' "$T/agy.env" && grep -q '^HOME$' "$T/agy.env" && ok "no keys in agy's environment" || bad "env: $(paste -sd' ' "$T/agy.env")"
+! grep -qE '^(MY_SECRET|[A-Z_]*API_KEY)$' "$T/agy.env" && grep -q '^HOME$' "$T/agy.env" && grep -q '^SSH_CONNECTION$' "$T/agy.env" && grep -q '^DBUS_SESSION_BUS_ADDRESS$' "$T/agy.env" \
+    && ok "no keys in agy's environment, but what it finds its login by" || bad "env: $(paste -sd' ' "$T/agy.env")"
 W="$(cat "$T/agy.pwd")"   # above the PR's tree: agy runs a workspace's own hooks
 [[ "$W" != "$REPO"* && "$W" != */work ]] && grep -qF "$W/work (cd there first)" "$T/agy.prompt" && ! grep -qE -- '--add-dir [^ ]*/work' "$T/agy.log" \
     && ok "the PR's tree is not agy's workspace" || bad "pwd $W args: $(cat "$T/agy.log")"
@@ -560,6 +561,8 @@ done <<SAYS
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "RESOURCE_EXHAUSTED: weekly limit reached"}
 SAYS
 [[ -e "$T/cache/exhausted/agy-gemini" ]] && ok "a used-up quota marks Gemini's share of agy" || bad "no marker"
+rm -f "$T/agy.log"; run claude-agent
+[[ "$(jq -r .model <<<"$OUT")" == zai/glm-5.1 && ! -e "$T/agy.log" ]] && ok "and the next run skips it" || bad "ran agy: $(cat "$T/err")"
 [[ "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl" | jq -r .engine)" == pi ]] && ok "after agy, a Pi report's marker names pi" || bad "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl")"
 for e in "HTTP 429" "Too many requests" "Out of AI credits"; do
     agy_says "{\"status\": \"ERROR\", \"error\": \"$e\"}" 1; run claude-agent
@@ -576,12 +579,17 @@ agy_says "$(finding P2 src/a.py)"; FAKE_NO_IMAGE=1 run claude-agent
 grep -q '^build' "$T/docker.log.args" && ok "a chain that may reach Pi builds its image" || bad "rc=$RC not built"
 agy_says '{"status": "SUCCESS", "denied_actions": [{"action": "command"}]}'; run claude-agent
 grep -q 'refused to agy: command' "$T/err" && ok "a refused permission is named" || bad "err: $(cat "$T/err")"
+agy_says '{"status": "SUCCESS", "response": "I could not open the diff"}'; run claude-agent
+grep -q 'could not open the diff' "$T/err" && ok "a strike shows agy's answer" || bad "err: $(cat "$T/err")"
+agy_says 'plain text answer'; run claude-agent
+grep -q 'plain text answer' "$T/err" && ok "also when it isn't JSON" || bad "err: $(cat "$T/err")"
 
 conf "{\"antigravity\": true, \"agents\": {\"claude-agent\": [\"zai/glm-5.1\", \"$NEON\"]}}"
 agy_says "$(finding P2 src/a.py)"
 jq -nc '{command: {data: {groups: [{buckets: [{id: "gemini-weekly", remaining_fraction: 0.9, reset_time: (now + 86400 | floor | todate)}]}]}}}' > "$T/agy.usage"
 rm -rf "$T/cache/quota"; run claude-agent
 [[ "$(jq -r .model <<<"$OUT")" == "$NEON" ]] && ok "agy behind pace goes first" || bad "model $(jq -r .model <<<"$OUT"): $(cat "$T/err")"
+[[ "$(cat "$T/agy.usage.pwd")" != "$REPO"* ]] && ! grep -q API_KEY "$T/agy.usage.env" && ok "the quota is read outside the repo and without keys" || bad "$(cat "$T/agy.usage.pwd" "$T/agy.usage.env")"
 rm -f "$T/agy.usage"; rm -rf "$T/cache/quota"
 
 printf '{"agents": {"*": ["%s", "zai/glm-5.1"]}}' "$NEON" > "$T/user.json"; printf '{"agents": {"*": "%s"}}' "$NEON" > "$T/user-only.json"
