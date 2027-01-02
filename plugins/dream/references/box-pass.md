@@ -32,12 +32,53 @@ assistant text they answered (`after`). A digest holds the whole session, so
 read only turns whose `ts` falls inside the run's `--days` window. Skip relayed
 peer text (lines that start like `[from X]`, `[A MC -> B MC]` or
 `cryo-backend:`), which the human pasted but did not write.
+In a session with a `ticket`, the human turns are the PM's, not Devon's.
 
 Dedup every lesson against the repo's `memory_dirs`, its CLAUDE.md, AGENTS.md
 and `docs/` (and sibling repos' `docs/`), `bd memories`, `~/.claude/CLAUDE.md`
 and every `~/.claude/projects/*/memory`. Those dirs start with `-`, so grep from
 `~/.claude/projects` with `./*/memory/`: a bare `*/memory/` is read as grep
 options and fails.
+
+## Judge model choice
+
+Skip this if the box file's `tickets` list is empty. Each entry is a job record
+of the ticket-worker skill plus its `transcripts`, `task_files` and `reports`;
+an empty `transcripts` means none was found. Newer records also have `kind` (the
+kind of work), `retry_of` (the ticket this one tries again), `tip` (the branch's
+last commit), `abandoned` and `report_status`. The ledger is
+`~/.dream/box/model-fit.md`, one line per ticket: date, ticket, kind of work,
+worker and model, verdict, evidence (session id, PR).
+
+1. Take each closed ticket that isn't in the ledger, once its PR is merged or
+   closed, or 3 days after `closed_at`. Leave the others for a later night.
+2. Read its task files, its reports, the PM's line in
+   `~/.local/share/ticket-worker/grades.md` and the PR's review threads. Open
+   the transcript to check a claim or explain a failure, not by default.
+3. Give one verdict:
+   - **fits**
+   - **too weak**: the same fix asked for twice, many corrections from the PM, a
+     failed or unreadable report, a claimed check the transcript doesn't show,
+     the PM redoing the work, a restart on another model, or many real review
+     findings.
+   - **too strong**: a small, clear ticket done with no questions and no
+     findings, where a cheaper worker already has clean results for that kind of
+     work.
+   - **bad task**: the task file was wrong, vague or missing something. Say what.
+   - **unclear**: the evidence doesn't settle it. An abandoned ticket isn't "too
+     weak" until you know why it was abandoned.
+4. In ordinary sessions, look for the same signs: `models` changing partway, the
+   human commenting on the model, or a session redoing what its subagent
+   returned. These go in the ledger only when there is a concrete case. A
+   subagent's model alone (`subagents`) is not a sign.
+5. Judge against the "Pick the worker" section of the installed ticket-worker
+   skill, read fresh each night, because that rule changes. Where it wants a
+   cheaper plan used up, a slightly weaker but correct result is **fits**.
+
+Send a finding when two tickets of the same kind and model agree, to the PM in
+the job's `pm` and to mission-control. Send at once, to both, a report that
+claims a check that wasn't run. Send a **bad task** to the PM only. Propose;
+never edit the skill, its grades or a PM's files.
 
 ## Audit memories
 

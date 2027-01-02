@@ -102,11 +102,16 @@ def markers_dir() -> str:
     return subdir("markers")
 
 
+def log_slug(path: str) -> str:
+    """Claude Code's folder name for a project: every character but letters and digits
+    becomes '-', so '.' and '_' do too, not only '/'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
 def project_log_dir(cwd: str | None = None) -> str:
-    """Claude Code stores logs at ~/.claude/projects/<cwd with '/' -> '-'>."""
+    """Claude Code stores logs at ~/.claude/projects/<log_slug(cwd)>."""
     p = os.path.abspath(cwd or project_dir())
-    munged = p.replace("/", "-")
-    return os.path.expanduser(os.path.join("~/.claude/projects", munged))
+    return os.path.expanduser(os.path.join("~/.claude/projects", log_slug(p)))
 
 
 def memory_dir(cwd: str | None = None) -> str:

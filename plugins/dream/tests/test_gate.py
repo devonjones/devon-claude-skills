@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from dreamlib import cli
+from dreamlib import cli, config
 
 DREAM = os.path.join(os.path.dirname(__file__), "..", "scripts", "dream")
 # Subprocesses must not inherit the caller's DREAM_* settings or PYTHON*
@@ -277,7 +277,7 @@ def test_the_gate_waits_for_the_state_lock(home, tmp_path):
     import fcntl
     proj, h = tmp_path / "proj", tmp_path / "fakehome"
     proj.mkdir()
-    (h / ".claude" / "projects" / str(proj).replace("/", "-")).mkdir(parents=True)
+    (h / ".claude" / "projects" / config.log_slug(str(proj))).mkdir(parents=True)
     # Held shared, so the gate blocks only if it asks for an exclusive lock.
     with open(home / "gate.json.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
@@ -413,7 +413,7 @@ def test_a_dreamlib_in_the_cwd_does_not_shadow_the_real_one(tmp_path, home, args
 def test_wrapper_passes_a_deliberate_skip_through(tmp_path, home):
     proj, h = tmp_path / "proj", tmp_path / "fakehome"
     proj.mkdir()
-    (h / ".claude" / "projects" / str(proj).replace("/", "-")).mkdir(parents=True)
+    (h / ".claude" / "projects" / config.log_slug(str(proj))).mkdir(parents=True)
     r = subprocess.run([DREAM, "gate", "--check", "sessions", "--peek"], cwd=proj,
                        env={**_ENV, "HOME": str(h), "DREAM_HOME": str(home)},
                        capture_output=True, text=True)
@@ -446,7 +446,7 @@ def test_wrapper_passes_0_and_75_and_fails_everything_else(tmp_path, args, rc):
 def test_a_full_stderr_does_not_turn_a_skip_into_a_run(tmp_path, home):
     proj, h = tmp_path / "proj", tmp_path / "fakehome"
     proj.mkdir()
-    (h / ".claude" / "projects" / str(proj).replace("/", "-")).mkdir(parents=True)
+    (h / ".claude" / "projects" / config.log_slug(str(proj))).mkdir(parents=True)
     with open("/dev/full", "w") as full:
         r = subprocess.run([DREAM, "gate", "--check", "sessions", "--peek"], cwd=proj,
                            env={**_ENV, "HOME": str(h), "DREAM_HOME": str(home)},

@@ -31,6 +31,7 @@ from .synth import REVIEW_DIR, synthesize
 from . import reviews as rv
 from . import config
 from . import memaudit
+from . import tickets
 
 PROJECT_LOGS = config.project_log_dir()
 # v2: every human turn kept, each with the assistant text before it, plus cwd.
@@ -168,6 +169,23 @@ def cmd_distill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _subagents(log: str) -> dict[str, dict[str, int]]:
+    """How many subagents a session started, by model and agent type. Reads only the
+    small meta files: a busy box has thousands of subagent logs a week."""
+    counts: dict[str, dict[str, int]] = {}
+    folder = os.path.join(glob.escape(os.path.splitext(log)[0]), "subagents")
+    for f in glob.glob(os.path.join(folder, "**", "*.meta.json"), recursive=True):
+        try:
+            with open(f) as fh:
+                meta = json.load(fh)
+            by_type = counts.setdefault(meta.get("model") or "unknown", {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        kind = meta.get("agentType") or "unknown"
+        by_type[kind] = by_type.get(kind, 0) + 1
+    return counts
+
+
 def cmd_box(args: argparse.Namespace) -> int:
     """Distill every session on this box touched in the last --days, grouped by
     repo, and write a manifest for the dreamer. Live sessions are included:
@@ -188,9 +206,10 @@ def cmd_box(args: argparse.Namespace) -> int:
             newest[sid] = f
     files = sorted(newest.values())
     enrich = _model_enricher(args.model, args.url) if args.with_model else None
+    jobs = tickets.load_jobs(_echo)
 
     repos: dict[str, dict] = {}
-    done = cached = selfrun = tmp = failed = model_failed = 0
+    done = cached = selfrun = tmp = trial = failed = model_failed = 0
     for i, f in enumerate(files, 1):
         try:
             session = load_session(f)
@@ -204,8 +223,12 @@ def cmd_box(args: argparse.Namespace) -> int:
         if (session.cwd or "").startswith("/tmp/") and not args.include_tmp:
             tmp += 1
             continue
+        if tickets.is_trial(session.cwd):
+            trial += 1
+            continue
         logdir = os.path.dirname(f)
-        repo = config.repo_of(session.cwd) or os.path.basename(logdir)
+        job = tickets.job_of(session.cwd, jobs)
+        repo = config.repo_of(job["repo"] if job else session.cwd) or os.path.basename(logdir)
         # ponytail: repos sharing a basename share a digest dir; key on the path if that bites.
         slug = os.path.basename(repo.rstrip("/")) or "root"
         ddir = os.path.join(dream_root, slug, "digests")
@@ -235,6 +258,9 @@ def cmd_box(args: argparse.Namespace) -> int:
             "human_turns": st["user_turns"],
             "corrections": st["corrections"],
             "denials": st["denials"],
+            "models": session.models,
+            "subagents": _subagents(f),
+            **({"ticket": job["ticket"]} if job else {}),
         })
 
     ordered = sorted(repos.values(), key=lambda r: -len(r["sessions"]))
@@ -242,15 +268,15 @@ def cmd_box(args: argparse.Namespace) -> int:
     os.makedirs(box_dir, exist_ok=True)
     manifest = os.path.join(box_dir, datetime.now().strftime("%Y%m%d") + "-box.json")
     with open(manifest, "w") as fh:
-        json.dump({"generated_at": _now(), "days": args.days, "repos": ordered},
-                  fh, indent=2)
+        json.dump({"generated_at": _now(), "days": args.days, "repos": ordered,
+                   "tickets": tickets.recent(jobs, projects)}, fh, indent=2)
 
     for r in ordered:
         corr = sum(s["corrections"] for s in r["sessions"])
         print(f"{len(r['sessions']):4d} sessions  {corr:4d} corrections  {r['repo']}")
     _echo(
         f"box: {len(ordered)} repos, {done} distilled, {cached} cached, "
-        f"{selfrun} self-runs, {tmp} under /tmp skipped, {failed} failed, "
+        f"{selfrun} self-runs, {tmp} under /tmp skipped, {trial} ticket trials skipped, {failed} failed, "
         f"{model_failed} model failures -> {manifest}"
     )
     return 0
