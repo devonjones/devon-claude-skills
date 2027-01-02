@@ -63,8 +63,13 @@ included. Sessions
 whose cwd is under `/tmp` are skipped unless `--include-tmp`. The local model
 is off unless `--with-model`. Writes
 `~/.dream/box/<YYYYMMDD>-box.json`: each repo with its sessions (digest path,
-human-turn, correction and denial counts) and its memory dirs, the first place
-to dedup against.
+human-turn, correction and denial counts, `models` used, `subagents` started by
+model and type) and its memory dirs, the first place to dedup against.
+
+On a box that runs the ticket-worker skill, a worker's session folds into the
+ticket's repo and carries its `ticket`. The box file's `tickets` list has every
+open ticket and those closed in the last 14 days, with the paths of their
+transcripts (Claude, pi or agy), task files and reports. Trial runs are left out.
 
 In every digest, `user_turns` holds only the human's own words, each with the
 assistant text it answered (`after`). Relayed messages from other sessions,
@@ -73,7 +78,7 @@ task and Monitor notices, and Stop-hook feedback are dropped.
 ### Memory audit (`dream memaudit`)
 
 ```bash
-<scripts>/dream memaudit --dir ~/.claude/projects/$(pwd | tr /._ ---)
+<scripts>/dream memaudit --dir ~/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')
 <scripts>/dream memaudit --limit 3    # the 3 dirs on the box longest since audited
 ```
 

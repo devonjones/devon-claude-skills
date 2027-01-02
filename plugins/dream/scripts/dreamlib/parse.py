@@ -112,6 +112,7 @@ class Session:
     cwd: str | None = None
     tool_names: dict = field(default_factory=dict)  # tool_use_id -> name
     pr_links: list = field(default_factory=list)
+    models: list = field(default_factory=list)  # distinct, in order of first use
 
 
 def _stringify(content) -> str:
@@ -139,6 +140,7 @@ def load_session(path: str) -> Session:
     events: list[Event] = []
     tool_names: dict = {}
     pr_links: list = []
+    models: dict = {}
 
     idx = 0
     for line in raw.splitlines():
@@ -171,6 +173,8 @@ def load_session(path: str) -> Session:
         m = d.get("message", {})
         if not isinstance(m, dict):
             continue
+        if m.get("model") and m["model"] != "<synthetic>":
+            models[m["model"]] = True
         role = m.get("role", t)
         content = m.get("content")
 
@@ -231,4 +235,5 @@ def load_session(path: str) -> Session:
         cwd=cwd,
         tool_names=tool_names,
         pr_links=list(dict.fromkeys(pr_links)),
+        models=list(models),
     )
