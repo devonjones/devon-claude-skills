@@ -70,8 +70,9 @@ def test_a_closed_workers_session_folds_into_its_repo(home):
     assert found["proj-a.1"]["pm"] == "pm-x"
 
 
-def test_pi_history_keeps_its_dots(home):
-    job = _job(home, "a.1", on="zai", kind="small bug fix")  # kind is the work, not the agent
+@pytest.mark.parametrize("on", ["zai", "claude-api", "a-later-pi-worker"])
+def test_pi_history_keeps_its_dots(home, on):
+    job = _job(home, "a.1", on=on, kind="small bug fix")
     folder = "--" + job["tree"].strip("/").replace("/", "-") + "--"
     assert ".local" in folder
     log = _write(home / ".pi/agent/sessions" / folder / "x.jsonl")
@@ -161,10 +162,12 @@ def test_models_and_subagents(home, capfd):
     _write(home / log[:-6] / "subagents/bad.meta.json", "[")
     _write(home / log[:-6] / "subagents/list.meta.json", "[]")
     (home / log[:-6] / "subagents/folder.meta.json").mkdir()
+    _write(home / log[:-6] / "subagents/odd.meta.json", '{"model": ["s"], "agentType": ["Plan"]}')
     _write(home / log[:-6] / "subagents/untyped.meta.json", '{"model": "s"}')
     (s,) = _box(home)[0]["/home/someone/x"]
     assert s["models"] == ["big", "small"]
-    assert s["subagents"] == {"s": {"Explore": 2, "Plan": 1, "unknown": 1}, "unknown": {"Plan": 1}}
+    assert s["subagents"] == {"s": {"Explore": 2, "Plan": 1, "unknown": 1}, "unknown": {"Plan": 1},
+                              "['s']": {"['Plan']": 1}}
     assert "3 subagent records unreadable" in capfd.readouterr().err
 
 

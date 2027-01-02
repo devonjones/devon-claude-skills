@@ -51,19 +51,16 @@ def job_of(cwd: str | None, jobs: list[dict]) -> dict | None:
 
 
 def _transcripts(job: dict, projects: str, warn) -> list[str]:
-    tree, on = job["tree"], job["on"]
-    agent = "pi" if on == "zai" else "agy" if on.startswith("agy") else "claude"
-    if agent == "claude":
-        pattern = os.path.join(glob.escape(os.path.join(projects, config.log_slug(tree))), "*.jsonl")
-    elif agent == "pi":
-        folder = "--" + tree.strip("/").replace("/", "-") + "--"
-        pattern = os.path.join(glob.escape(os.path.expanduser(f"~/.pi/agent/sessions/{folder}")), "*.jsonl")
-    else:
-        pattern = os.path.expanduser(
-            f"~/.gemini/antigravity-cli/brain/{glob.escape(job.get('conversation') or '') or '*'}"
-            "/.system_generated/logs/transcript.jsonl")
-    found = sorted(glob.glob(pattern))
-    if agent == "agy" and not job.get("conversation"):
+    tree, conversation = job["tree"], job.get("conversation")
+    if not job["on"].startswith("agy"):
+        # Claude Code or pi: each names a folder after the worktree, so look in both.
+        pi = os.path.expanduser("~/.pi/agent/sessions/--" + tree.strip("/").replace("/", "-") + "--")
+        folders = [os.path.join(projects, config.log_slug(tree)), pi]
+        return sorted(f for d in folders for f in glob.glob(os.path.join(glob.escape(d), "*.jsonl")))
+    found = sorted(glob.glob(os.path.expanduser(
+        f"~/.gemini/antigravity-cli/brain/{glob.escape(conversation or '') or '*'}"
+        "/.system_generated/logs/transcript.jsonl")))
+    if not conversation:
         # The first line is the PM's brief, which names the worktree. T-1 is not T-10 or T-1.2.
         names_tree = re.compile(re.escape(tree) + r"(?![\w-]|\.\w)")
         found = [f for f in found if names_tree.search(_first_line(f, warn))]
