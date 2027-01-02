@@ -6,7 +6,7 @@ description: |
   (3) iterating on PR feedback from Gemini, Cursor, Claude, or other reviewers, (4) monitoring PR status.
 
   Supports multiple review bots: Gemini Code Assist, Cursor Bugbot, and Claude agent fallback.
-  Agent reviewers can run on non-Claude models (DeepSeek, Gemini, etc.) via Pi in Docker.
+  Agent reviewers can run on non-Claude models (DeepSeek, Gemini, etc.) via Pi in Docker, or on Antigravity.
   Also supports custom agent reviewers, one file each in .reviewers/ (legacy: AGENT-REVIEWERS.md), for focused reviews (security, DRY, etc.).
   Automatically detects priority levels from different bot formats and handles rate limits.
 ---
@@ -1499,7 +1499,8 @@ It prints one `<comment-id> <file>:<line> <header>` line per thread. Those ids a
 ### Pi Engine (reviewers on non-Claude models)
 
 An agent whose `engine` (from `discover-agents.sh`) is `"pi"` runs its review on
-a non-Claude model through `scripts/pi-review.sh`, which runs
+a non-Claude model through `scripts/pi-review.sh`, which (except for `agy/` models,
+see "Antigravity" below) runs
 [Pi](https://www.npmjs.com/package/@mariozechner/pi-coding-agent) once in
 Docker against a throwaway `git archive` export of the dispatch SHA. Pi can edit
 and run code there for mutation proofs. It reports through tools from
@@ -1543,7 +1544,7 @@ Task tool:
     1. Run it with `run_in_background: true` (a review can take well over the
        Bash tool's 10-minute limit) and wait for the completion notice:
        scripts/pi-review.sh <PR> <agent-name> <SHA recorded at C3>
-       Its stderr names the run log; mention that path in your answer so the
+       If its stderr names a run log, mention that path in your answer so the
        operator can watch it with scripts/pi-watch.sh.
     2. By exit code:
        - 0: stdout is JSON. For each `report.reopens` entry run
@@ -1557,7 +1558,7 @@ Task tool:
 
            <body field, verbatim>
 
-           <sub>engine: pi · model: <model></sub>
+           <sub>model: <model></sub>
          Do not post to GitHub yourself; the orchestrator posts every
          recorded finding in one review. Never retry a reopen.
        - 5: stdout is {"fallback": "claude", "model": "<m>"}. Return exactly
@@ -1572,6 +1573,15 @@ Task tool:
        or `No issues found` when the report was empty.
        First line: `model: <model>`.
 ```
+
+**Antigravity (`agy/<model>`).** A chain entry such as `agy/gemini-4-neon-high`
+(`agy models` lists them) runs Antigravity's CLI on your own `agy` login and its
+plan, instead of Pi. The recorder Task, the report and the answers below are the same.
+
+- **Off by default:** everything it reads goes to Google. Only the repo itself can allow it, with `"antigravity": true` in its `pi` block. Elsewhere, `agy/` entries in a per-user chain are skipped. Never add that setting to a repo on your own; ask the user.
+- **It runs on the host, not in Docker.** It gets the scratch copy and a stripped environment, and its own sandbox keeps the network from shell commands. But it can read and write your home folder, and so can PR code it runs. Use it only for PRs from people you trust. It starts one folder above the PR's tree, because agy runs the hooks and MCP servers that a workspace's `.agents` folder names, without asking.
+- **No valid report is a strike**, also when agy says it succeeded: a refused permission ends its review that way. A failed login, an unknown model, a rate limit, a network error or a used-up quota moves down the chain.
+- Pacing reads `agy usage`; its Gemini models share one weekly quota, its other models another. `pi-watch.sh` can't follow an agy run.
 
 **What the orchestrator does with the answer:**
 
@@ -1799,7 +1809,7 @@ When detected, the script suggests:
 | `reopen-comment.sh <PR> <comment-id> <agent> "reason"` | Reply to resolved thread with Claude attribution |
 | `eval-reviewer.sh harvest\|run\|assign [--user] ...` | Pick the cheapest model per agent that reviews as well as a baseline, on this repo's own history; build a `.pi.agents` block that spreads load across subscriptions. See "Pi Engine" |
 | `pi-watch.sh [--latest\|<run.jsonl>] [--once]` | Follow a Pi run live: tool calls, model text, running tokens and cost |
-| `pi-review.sh <PR> <agent> <sha> [--model M] [--replay]` | Run a `pi`-engine agent once in Docker down its model chain. Prints the report as JSON and posts nothing; a Haiku Task posts it. Exit 5 = use the Claude Task. See "Pi Engine" |
+| `pi-review.sh <PR> <agent> <sha> [--model M] [--replay]` | Run a `pi`-engine agent down its model chain, in Docker (`agy/` models: on the host). Prints the report as JSON and posts nothing; a Haiku Task posts it. Exit 5 = use the Claude Task. See "Pi Engine" |
 | `emit-dream-marker.sh <kind> key=value ...` | Emit a dream marker (reviewer telemetry) — best-effort, never blocks. See "Dream Markers" |
 | `discover-agents.sh <PR> \| --base <ref>` | Discover reviewers (`.reviewers/` files, or legacy `AGENT-REVIEWERS.md` + defaults), each with its `summary` header; drops generated files from scope and skips reviewers left with nothing; reports `configuration.layout`, and `language_detection` when the repo has no reviewers. `--base` diffs `<ref>...HEAD` for local mode |
 | `convert-reviewers.py repo [--write] \| starters [--into DIR] [NAME...] \| template FILE --into DIR` | Convert a legacy repo to `.reviewers/` (dry run without `--write`), copy starters in, or convert one template file. See `references/reviewers-dir.md` |
@@ -1842,9 +1852,10 @@ The scripts run on Linux and on stock macOS (bash 3.2, BSD tools).
   Install with: `apt install jq` (Ubuntu/Debian) or `brew install jq` (macOS)
 - `python3` - `convert-reviewers.py`, `install-template.sh` and `eval-reviewer.sh` (standard library only)
 - `pre-commit` (optional) - its hooks run on `git commit` once installed with `pre-commit install`
-- Docker and a model provider API key (optional) - only for agents routed to the Pi engine (`# Configuration .pi` or your per-user `models.json`).
+- Docker and a model provider API key (optional) - only for agents routed to the Pi engine, except `agy/` models (`# Configuration .pi` or your per-user `models.json`).
   `PI_REVIEW_SANDBOX=host` runs your own `pi` instead: `npm install -g @mariozechner/pi-coding-agent` (the image pins the version in `pi/Dockerfile`).
 - `bl` (optional) - Qwen Token Plan pacing in `pi-review.sh`: `npm install -g bailian-cli`, then `bl auth login --console`.
+- `agy` (optional) - `agy/<model>` reviewers, on your Antigravity plan: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then `agy login` ([docs](https://antigravity.google/docs/cli/getting-started)).
 - `claude` CLI (optional) - `eval-reviewer.sh` (judge and grader) and `--replay` with a `claude` entry.
 - `bd` (beads) (optional) - Issue tracker for capturing out-of-scope suggestions as tickets.
   If not installed, out-of-scope suggestions are handled with "Out of scope for this PR" replies.

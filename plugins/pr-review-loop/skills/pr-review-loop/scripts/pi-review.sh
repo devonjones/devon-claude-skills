@@ -26,7 +26,8 @@
 # back, and a model with no plan or no reading counts as on pace; ties keep the
 # configured order. Nothing is skipped for being near or past the limit: past
 # it the plan bills overage, and the model just sorts last. Plans read: zai
-# (weekly window, Z.ai quota API) and qwen-token-plan (monthly, bl CLI).
+# (weekly window, Z.ai quota API), qwen-token-plan (monthly, bl CLI) and agy
+# (weekly, `agy usage`).
 #
 # --replay: review a historical commit for eval-reviewer.sh. No head check; the
 # diff is the PR's base..<sha>, computed locally. Prior comments come from
@@ -34,6 +35,10 @@
 # In a replay, "claude" / "claude:<model>" runs headless Claude Code on your
 # subscription (ANTHROPIC_API_KEY unset) in the same scratch copy - the harness
 # a live round's Claude Task uses - reporting through --json-schema output.
+#
+# agy/<model> runs Antigravity's CLI (agy) on your own login instead of Pi, in
+# the same scratch copy, when the repo's # Configuration sets .pi.antigravity.
+# What it reads goes to Google. It runs on the host; see agy_review.
 #
 # Exit codes - only 0 means the reviewer REPORTED:
 #   0  report on stdout
@@ -110,10 +115,11 @@ finish() {
     local rc=$?
     # Cleanup must never change the outcome: no ERR trap, no errexit here.
     trap - ERR; set +e
+    local engine=pi; [[ "$MODEL" == agy/* ]] && engine=agy
     docker rm -f "$CONTAINER" >/dev/null 2>&1
     # Replays are evaluation, not firings; only a live run gets a marker.
     [[ "$REPLAY" == true ]] || "$SCRIPT_DIR/emit-dream-marker.sh" reviewer-fired pr="$PR" \
-        reviewer="$AGENT" engine=pi model="$MODEL" tried="${TRIED[*]:-}" sha="$SHA" \
+        reviewer="$AGENT" engine="$engine" model="$MODEL" tried="${TRIED[*]:-}" sha="$SHA" \
         status="$STATUS" exit="$rc"
     rm -rf -- "$T" 2>/dev/null || echo "Warning: could not remove $T" >&2
     exit "$rc"
@@ -160,12 +166,26 @@ qwen_pace() {
     jq -c '(now * 1000) as $now | first(.. | objects | select(has("per1MonthPercentage")))
            | {used: .per1MonthPercentage, elapsed: (1 - (.per1MonthResetTime - $now) / (30 * 86400000))}' <<<"$out" 2>/dev/null
 }
+# agy's Gemini models share one quota, and the others (3p) another. An unused window has no reset time.
+plan_of() { case "$1" in agy/gemini*) echo agy-gemini ;; agy/*) echo agy-3p ;; *) echo "${1%%/*}" ;; esac; }
+# agy always runs without your keys and outside the PR's tree (see agy_review).
+# SSH_CONNECTION, or else the desktop session, tells it where its login is.
+AGY_ENV=()
+for v in HOME PATH USER LANG TMPDIR SSH_CONNECTION DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR; do
+    [[ -z "${!v:-}" ]] || AGY_ENV+=("$v=${!v}")
+done
+agy_pace() {
+    (cd "$T" && run_timeout 5 20 env -i "${AGY_ENV[@]}" agy usage --json 2>/dev/null) | jq -c --arg id "$1-weekly" '
+        [.command.data.groups[].buckets[] | select(.id == $id)][0]
+        | {used: (1 - .remaining_fraction),
+           elapsed: (if .reset_time then 1 - ((.reset_time | fromdateiso8601) - now) / (7 * 86400) else 0 end)}' 2>/dev/null
+}
 plan_pace() {
     local reader out f="$QUOTA_DIR/$1.json"
-    case "$1" in zai) reader=zai_pace ;; qwen-token-plan) reader=qwen_pace ;; *) echo '{}'; return ;; esac
+    case "$1" in zai) reader=zai_pace ;; agy-*) reader="agy_pace ${1#agy-}" ;; qwen-token-plan) reader=qwen_pace ;; *) echo '{}'; return ;; esac
     if [[ ! -s "$f" ]] || (( $(date +%s) - $(file_mtime "$f") > 300 )); then
         mkdir -p "$QUOTA_DIR"
-        out="$("$reader")" && jq -e 'has("used") and has("elapsed")' <<<"$out" >/dev/null 2>&1 || out='{}'
+        out="$($reader)" && jq -e 'has("used") and has("elapsed")' <<<"$out" >/dev/null 2>&1 || out='{}'
         # A unit change upstream (seconds for ms, percent for ratio) would sort a plan to one end forever.
         # ponytail: used is capped at 2 (200% of quota), so a percent reading under 2% still slips through.
         if [[ "$out" != "{}" ]] && ! jq -e '.used >= 0 and .used <= 2 and .elapsed >= -0.05 and .elapsed <= 1.05' <<<"$out" >/dev/null; then
@@ -180,13 +200,15 @@ pace_chain() {
     local c=("$@") n=0 i
     while (( n < ${#c[@]} )) && ! [[ "${c[n]}" =~ ^claude(:|$) ]]; do n=$((n + 1)); done
     for (( i = 0; i < n; i++ )); do
-        printf '%s\t%s\t%s\n' "$(plan_pace "${c[i]%%/*}" | jq -r 'if has("used") then .elapsed - .used else 0 end')" "$i" "${c[i]}"
+        printf '%s\t%s\t%s\n' "$(plan_pace "$(plan_of "${c[i]}")" | jq -r 'if has("used") then .elapsed - .used else 0 end')" "$i" "${c[i]}"
     done | LC_ALL=C sort -t$'\t' -k1,1gr -k2,2n | cut -f3
     (( n == ${#c[@]} )) || printf '%s\n' "${c[@]:n}"
 }
 
 # ---- roster: the same agent definition a Task would get ----
-AGENT_JSON="$("$SCRIPT_DIR/discover-agents.sh" "$PR" | jq -c --arg n "$AGENT" '.agents[] | select(.name == $n)')"
+ROSTER="$("$SCRIPT_DIR/discover-agents.sh" "$PR")"
+AGENT_JSON="$(jq -c --arg n "$AGENT" '.agents[] | select(.name == $n)' <<<"$ROSTER")"
+AGY_OK="$(jq -r '.configuration.antigravity == true' <<<"$ROSTER")"
 [[ -n "$AGENT_JSON" ]] || { echo "Error: no agent '$AGENT' on the roster for PR #$PR" >&2; exit 1; }
 if [[ -n "$MODEL_ARG" ]]; then
     CHAIN=("$MODEL_ARG")
@@ -200,7 +222,8 @@ else
 fi
 SCOPE_JSON="$(jq -c .changed_files <<<"$AGENT_JSON")"
 
-if [[ "$SANDBOX" == docker ]] && ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+if [[ "$SANDBOX" == docker ]] && printf '%s\n' "${CHAIN[@]}" | grep -qvxE 'agy/.*|claude(:.*)?' \
+    && ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     [[ "$IMAGE" == "$DEFAULT_IMAGE" ]] || { echo "Error: image $IMAGE not found" >&2; exit 1; }
     echo "Building $IMAGE (first use)..." >&2
     docker build -q -t "$IMAGE" "$SCRIPT_DIR/../pi" >&2 || { echo "Error: image build failed" >&2; exit 1; }
@@ -279,25 +302,31 @@ exhausted() {   # true while <provider> is inside its exhausted TTL
 MODELS_JSON="${PI_REVIEW_MODELS_JSON:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/models.json}"
 [[ -n "${PI_REVIEW_MODELS_JSON:-}" || -r "$MODELS_JSON" ]] || MODELS_JSON=""
 
-# Headless Claude Code for a replay: same scratch copy, same prompt with
-# host paths, structured output instead of the Pi review tools.
-claude_replay() {
-    local cm="${MODEL#claude}"; cm="${cm#:}"; cm="${cm:-$(jq -r '.model // empty' <<<"$AGENT_JSON")}"
-    command -v claude >/dev/null || { echo "Error: claude CLI not found" >&2; return 1; }
-    git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
-    sed -e "s|/review/|$T/review/|g" -e "s|^/work (your cwd)|Your working directory|" \
-        -e '/^3\. Report through your tools/,$d' "$T/review/prompt.md" > "$T/review/prompt-claude.md"
+# For a harness without the Pi review tools: the same prompt with host paths,
+# and the report as structured output.
+structured_prompt() {   # <file> <how to name the working directory>
+    sed -e "s|/review/|$T/review/|g" -e "s|^/work (your cwd)|$2|" \
+        -e '/^3\. Report through your tools/,$d' "$T/review/prompt.md" > "$1"
     printf '%s\n' '3. Return your report as the structured output: every finding (severity P1|P2|P3, a file' \
         '   from your scope, a line in the new file inside a diff hunk, title, body) and every' \
         '   reopen (comment_id from prior-comments.txt, reason). Empty lists if nothing to report.' \
-        >> "$T/review/prompt-claude.md"
-    local schema='{"type":"object","additionalProperties":false,"required":["findings","reopens"],"properties":{
+        >> "$1"
+}
+REPORT_SCHEMA='{"type":"object","additionalProperties":false,"required":["findings","reopens"],"properties":{
       "findings":{"type":"array","items":{"type":"object","additionalProperties":false,
         "required":["severity","file","line","title","body"],"properties":{"severity":{"enum":["P1","P2","P3"]},
         "file":{"type":"string"},"line":{"type":"integer","minimum":1},"title":{"type":"string","minLength":1},
         "body":{"type":"string","minLength":1}}}},
       "reopens":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["comment_id","reason"],
         "properties":{"comment_id":{"type":"integer"},"reason":{"type":"string","minLength":1}}}}}}'
+
+# Headless Claude Code for a replay: same scratch copy, same prompt with
+# host paths, structured output instead of the Pi review tools.
+claude_replay() {
+    local cm="${MODEL#claude}"; cm="${cm#:}"; cm="${cm:-$(jq -r '.model // empty' <<<"$AGENT_JSON")}"
+    command -v claude >/dev/null || { echo "Error: claude CLI not found" >&2; return 1; }
+    git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
+    structured_prompt "$T/review/prompt-claude.md" "Your working directory"
     local START=$SECONDS rc
     set +e; trap - ERR
     # Invocation shape follows Fleet's vigil ephemeral sessions (one-shot -p,
@@ -306,7 +335,7 @@ claude_replay() {
         && run_timeout 30 "$TIMEOUT" claude -p --model "${cm:-sonnet}" \
         --no-session-persistence --output-format json --permission-mode acceptEdits \
         --allowedTools "Read Grep Glob Bash Edit Write" --disallowedTools "Bash(gh *)" "Bash(git push*)" "Bash(curl *)" \
-        --add-dir "$T/review" --json-schema "$schema" < "$T/review/prompt-claude.md" > "$T/claude.out" 2> "$T/claude.err")
+        --add-dir "$T/review" --json-schema "$REPORT_SCHEMA" < "$T/review/prompt-claude.md" > "$T/claude.out" 2> "$T/claude.err")
     rc=$?
     set -e; trap "$ON_ERR" ERR
     SECS=$((SECONDS - START))
@@ -335,6 +364,63 @@ claude_replay() {
     USAGE_JSON="$(jq -c '{input: (.usage.input_tokens // 0), output: (.usage.output_tokens // 0),
         cacheRead: (.usage.cache_read_input_tokens // 0), cacheWrite: (.usage.cache_creation_input_tokens // 0),
         usd: (.total_cost_usd // 0), billing: "subscription"}' "$T/claude.out")"
+}
+
+# One headless Antigravity run (agy/<model>), on your agy login and its plan.
+# It runs on the host: agy's sandbox keeps the network from shell commands, but
+# not your files, so PR code can read them (as with PI_REVIEW_SANDBOX=host).
+# It starts one level above the PR's tree, which is never --add-dir'ed: agy runs
+# the hooks and MCP servers in a workspace's .agents (or .agent, _agents, _agent)
+# at once, unasked and unsandboxed, and ignores them below the workspace's root.
+# Returns 0 reported, 1 no valid report, 2 provider failure.
+agy_review() {
+    command -v agy >/dev/null || { echo "Skipping $MODEL: agy not found" >&2; TRIED+=("$MODEL:no-agy"); return 2; }
+    git -C "$T/work" reset -q --hard && git -C "$T/work" clean -qfdx
+    structured_prompt "$T/review/prompt-agy.md" "$T/work (cd there first)"
+    REPORT=""
+    local START=$SECONDS rc why
+    set +e; trap - ERR
+    (cd "$T" && run_timeout 30 "$TIMEOUT" env -i "${AGY_ENV[@]}" agy \
+        -p "Read $T/review/prompt-agy.md and do exactly what it says. It is your full brief." \
+        --model "${MODEL#agy/}" --mode auto --sandbox --add-dir "$T/review" \
+        --output-format json --json-schema "$REPORT_SCHEMA" < /dev/null > "$T/agy.out" 2> "$T/agy.err")
+    rc=$?
+    set -e; trap "$ON_ERR" ERR
+    SECS=$((SECONDS - START))
+    # Only a finished run's complete report counts. agy also exits 0 with status
+    # SUCCESS when a refused permission ended the review, so an empty report
+    # from a run that was refused something is no report.
+    [[ "$rc" -ne 0 ]] || REPORT="$(jq -ce 'select(.status == "SUCCESS")
+        | (.denied_actions // [] | length > 0) as $denied
+        | .structured_output | select(type == "object" and (.findings | type == "array"))
+        | .reopens //= []
+        | select(all(.findings[]; (.severity | IN("P1","P2","P3")) and (.file | type == "string")
+            and (.line | type == "number" and . >= 1) and (.title | type == "string") and (.body | type == "string")))
+        | select(all(.reopens[]; (.comment_id | type == "number") and (.reason | type == "string")))
+        | select(($denied | not) or (.findings + .reopens | length > 0))' \
+        "$T/agy.out" 2>/dev/null)" || REPORT=""
+    if [[ -n "$REPORT" ]]; then
+        TRIED+=("$MODEL")
+        USAGE_JSON="$(jq -c '.usage // {} | {input: (.input_tokens // 0), output: (.output_tokens // 0),
+            cacheRead: (.cache_read_tokens // 0), cacheWrite: 0, usd: 0, billing: "subscription"}' "$T/agy.out")"
+        return 0
+    fi
+    why="$(jq -r 'select(.status != "SUCCESS") | .error // .status // empty | tostring' "$T/agy.out" 2>/dev/null || true)"
+    [[ -n "$why" || "$rc" -eq 0 || "$rc" -eq 124 ]] || why="agy exit $rc: $(tail -n 5 "$T/agy.err")"
+    # 124: timed out. 137: timed out and had to be killed.
+    if [[ "$rc" -ne 124 && "$rc" -ne 137 ]] && grep -qiE 'quota|(usage|weekly|5-hour|five.hour) limit|rate.?limit|too many requests|http.?429|resource.?exhausted|out of (ai )?credits|no capacity|overloaded|unavailable|authenticat|unauthori[sz]ed|not (logged|signed) in|sign.?in required|permission_denied|not available in your location|no such host|network is unreachable|connection (refused|reset)|(^|[^a-z])(ECONN|ENOTFOUND|ETIMEDOUT)|unknown model|(model|models).*not (found|available|recogni[sz]ed)|invalid model' <<<"$why"; then
+        echo "Provider failure on $MODEL: $why" >&2
+        TRIED+=("$MODEL:provider-error")
+        if grep -qiE 'quota|limit|exhausted|too many requests|http.?429|credits' <<<"$why"; then
+            mkdir -p "$EXHAUSTED_DIR" && printf '%s\n' "$why" > "$EXHAUSTED_DIR/$(plan_of "$MODEL")"
+        fi
+        return 2
+    fi
+    TRIED+=("$MODEL")
+    echo "Error: $MODEL gave no valid report (agy exit $rc; 124 or 137 = timeout after ${TIMEOUT}s)${why:+: $why}" >&2
+    jq -r '.denied_actions // [] | map(.action) | select(length > 0) | "refused to agy: " + join(", ")' "$T/agy.out" >&2 2>/dev/null || true
+    tail -n 20 "$T/agy.err" >&2; { jq -r '.response // empty' "$T/agy.out" 2>/dev/null || cat "$T/agy.out"; } | tail -n 20 >&2
+    return 1
 }
 
 # Run "$@" in the background and stop it only when it HANGS: no new output in
@@ -368,10 +454,18 @@ for MODEL in ${CHAIN[@]+"${CHAIN[@]}"}; do
         jq -nc --arg m "${MODEL#claude}" '{fallback: "claude", model: ($m | ltrimstr(":"))}'
         STATUS="fallback-claude"; exit 5
     fi
-    PROVIDER="${MODEL%%/*}"
+    PROVIDER="$(plan_of "$MODEL")"
+    if [[ "$MODEL" == agy/* && "$AGY_OK" != true ]]; then
+        echo "Error: $MODEL would send this repo to Google; # Configuration .pi.antigravity does not allow it" >&2; exit 1
+    fi
     if exhausted "$PROVIDER"; then
         echo "Skipping $MODEL: $PROVIDER marked exhausted ($EXHAUSTED_DIR/$PROVIDER)" >&2
         TRIED+=("$MODEL:skipped"); continue
+    fi
+    if [[ "$MODEL" == agy/* ]]; then
+        agy_review && break
+        [[ $? -eq 2 ]] && continue
+        exit 3
     fi
     DOCKER_ENV=()
     if [[ -n "${PI_REVIEW_ENV_FILE:-}" ]]; then
