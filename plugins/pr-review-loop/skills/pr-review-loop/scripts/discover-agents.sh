@@ -639,7 +639,10 @@ echo "$JQ_INPUT" | jq '
              elif $v == false then null
              elif $pi.all == true then $pi.model
              else (if $user_chains | has($n) then $user_chains[$n] else $user_chains["*"] end) | if . == false then null else . end
-             end | if type == "string" then [.] else . end) as $pm |
+             end | if type == "string" then [.] else . end
+             # Only the repo itself can allow Antigravity, so a per-user chain loses its agy models elsewhere.
+             | if $pi.antigravity == true or . == null then . else map(select(startswith("agy/") | not)) end
+             | if . == [] then null else . end) as $pm |
             if $pm == null then . + {engine: "claude"}
             elif ($pm[0] | test("^claude(:|$)")) | not then . + {engine: "pi", pi_models: $pm}
             # "claude:haiku" first: a Claude agent, on that model.
@@ -699,6 +702,7 @@ echo "$JQ_INPUT" | jq '
             override_count: ($overridden_default_names | length),
             user_count: ($user_agents | map(select(.kind == "user") | .name) | unique | length),
             overridden_default_names: $overridden_default_names,
+            antigravity: ($pi.antigravity == true),
             pi_count: ($merged_agents | map(select(.engine == "pi")) | length),
             # pi.agents entries naming no agent on the roster (typos, disabled defaults)
             pi_agents_unknown: ((($pi.agents // {}) | keys) - ($candidates | map(.name)))

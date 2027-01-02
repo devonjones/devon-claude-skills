@@ -392,7 +392,8 @@ if [[ -n "$IV_BAD_SKIP" ]]; then
 fi
 
 # Validate the pi block (reviewers run on a non-Claude model via Pi in Docker):
-#   { all: bool, model: <chain>, agents: { <name>: true | false | <chain> } }
+#   { all: bool, model: <chain>, agents: { <name>: true | false | <chain> }, antigravity: bool }
+# antigravity lets this repo be read by agy/<model> reviewers, which send it to Google.
 # A chain is "provider/id" or an ordered list of them; "claude" or
 # "claude:<sonnet|haiku|opus>" means "use the Claude Task from here".
 # Errors, not warnings: a malformed value here silently changes which model
@@ -405,12 +406,15 @@ PI_BAD="$(printf '%s\n' "$RAW_JSON" | jq -r '
     select(has("pi")) | .pi
     | if type != "object" then "must be an object (got \(type))"
       elif has("all") and (.all | type) != "boolean" then ".all must be a boolean"
+      elif has("antigravity") and (.antigravity | type) != "boolean" then ".antigravity must be a boolean"
       elif has("model") and (.model | chain | not) then ".model must be provider/id, claude[:<model>], or a non-empty list of them"
       elif has("agents") and (.agents | type) != "object" then ".agents must be an object"
       elif any((.agents // {})[]; (type != "boolean") and (chain | not)) then ".agents values must be true, false, provider/id, claude[:<model>] or a list of them"
       elif any(((.agents // {})[], .model // empty) | if type == "array" then .[] elif type == "string" then . else empty end;
                startswith("claude:") and (ltrimstr("claude:") | IN("sonnet","haiku","opus") | not))
         then "claude:<model> must be claude:sonnet, claude:haiku or claude:opus"
+      elif .antigravity != true and any([.model, (.agents // {})[]] | flatten[] | strings; startswith("agy/"))
+        then "agy/<model> sends this repo to Google; set .antigravity to true to allow it"
       elif ((.all == true) or any((.agents // {})[]; . == true)) and (has("model") | not) then "routes agents to pi with no .model to run them on"
       else empty end
 ')"
@@ -419,11 +423,11 @@ if [[ -n "$PI_BAD" ]]; then
     exit 1
 fi
 PI_UNKNOWN_KEYS="$(printf '%s\n' "$RAW_JSON" | jq -r '
-    .pi | select(type == "object") | [keys[] | select(. != "all" and . != "model" and . != "agents")] | join(", ")
+    .pi | select(type == "object") | [keys[] | select(. != "all" and . != "model" and . != "agents" and . != "antigravity")] | join(", ")
 ')"
 if [[ -n "$PI_UNKNOWN_KEYS" ]]; then
     echo "Warning: # Configuration .pi in $FILE has unknown nested keys (likely typos): $PI_UNKNOWN_KEYS" >&2
-    echo "Warning:   Allowed nested keys: all, model, agents" >&2
+    echo "Warning:   Allowed nested keys: all, model, agents, antigravity" >&2
 fi
 
 printf '%s\n' "$RAW_JSON" | jq -c .

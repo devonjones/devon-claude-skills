@@ -1573,6 +1573,15 @@ Task tool:
        First line: `model: <model>`.
 ```
 
+**Antigravity (`agy/<model>`).** A chain entry such as `agy/gemini-4-neon-high`
+(`agy models` lists them) runs Antigravity's CLI on your own `agy` login and its
+plan, instead of Pi. The recorder Task, the report and the answers below are the same.
+
+- **Off by default:** everything it reads goes to Google. Only the repo itself can allow it, with `"antigravity": true` in its `pi` block. Elsewhere, `agy/` entries in a per-user chain are skipped. Never add that setting to a repo on your own; ask the user.
+- **It runs on the host, not in Docker.** It gets the scratch copy and a stripped environment, and its own sandbox keeps the network from shell commands. But it can read and write your home folder, and so can PR code it runs. Use it only for PRs from people you trust.
+- **No valid report is a strike**, also when agy says it succeeded: a refused permission ends its review that way. A failed login, an unknown model or a used-up quota moves down the chain.
+- Pacing reads `agy usage`; its Gemini models share one weekly quota, its other models another. `pi-watch.sh` can't follow an agy run.
+
 **What the orchestrator does with the answer:**
 
 | Answer | Meaning |
