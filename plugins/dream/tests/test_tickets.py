@@ -27,7 +27,7 @@ def _write(path, text="x"):
     return str(path)
 
 
-def _job(home, ticket, on="claude", **extra):
+def _job(home, ticket, /, on="claude", **extra):
     root = home / ".local/share/ticket-worker"
     job = {"ticket": ticket, "repo": "/home/someone/repo", "on": on, "model": "m", "pm": "pm-x",
            "tree": str(root / "trees" / ticket), "started_at": 1, **extra}
