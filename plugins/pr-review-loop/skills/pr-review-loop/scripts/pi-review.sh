@@ -404,8 +404,8 @@ agy_review() {
         return 0
     fi
     why="$(jq -r 'select(.status != "SUCCESS") | .error // .status // empty | tostring' "$T/agy.out" 2>/dev/null || true)"
-    [[ -n "$why" || "$rc" -eq 0 || "$rc" -eq 124 ]] || why="agy exit $rc: $(tail -n 5 "$T/agy.err" | paste -sd' ' -)"
-    if grep -qiE 'quota|(usage|weekly|5-hour|five.hour) limit|rate.?limit|too many requests|http.?429|resource.?exhausted|out of (ai )?credits|no capacity|overloaded|unavailable|authenticat|unauthori[sz]ed|not (logged|signed) in|sign.?in required|permission_denied|not available in your location|no such host|network is unreachable|connection (refused|reset)|ECONN|ENOTFOUND|ETIMEDOUT|unknown model|(model|models).*not (found|available|recogni[sz]ed)|invalid model' <<<"$why"; then
+    [[ -n "$why" || "$rc" -eq 0 || "$rc" -eq 124 ]] || why="agy exit $rc: $(tail -n 5 "$T/agy.err")"
+    if [[ "$rc" -ne 124 ]] && grep -qiE 'quota|(usage|weekly|5-hour|five.hour) limit|rate.?limit|too many requests|http.?429|resource.?exhausted|out of (ai )?credits|no capacity|overloaded|unavailable|authenticat|unauthori[sz]ed|not (logged|signed) in|sign.?in required|permission_denied|not available in your location|no such host|network is unreachable|connection (refused|reset)|(^|[^a-z])(ECONN|ENOTFOUND|ETIMEDOUT)|unknown model|(model|models).*not (found|available|recogni[sz]ed)|invalid model' <<<"$why"; then
         echo "Provider failure on $MODEL: $why" >&2
         TRIED+=("$MODEL:provider-error")
         if grep -qiE 'quota|limit|exhausted|too many requests|http.?429|credits' <<<"$why"; then

@@ -6,7 +6,7 @@ description: |
   (3) iterating on PR feedback from Gemini, Cursor, Claude, or other reviewers, (4) monitoring PR status.
 
   Supports multiple review bots: Gemini Code Assist, Cursor Bugbot, and Claude agent fallback.
-  Agent reviewers can run on non-Claude models (DeepSeek, Gemini, etc.) via Pi in Docker.
+  Agent reviewers can run on non-Claude models (DeepSeek, Gemini, etc.) via Pi in Docker, or on Antigravity.
   Also supports custom agent reviewers, one file each in .reviewers/ (legacy: AGENT-REVIEWERS.md), for focused reviews (security, DRY, etc.).
   Automatically detects priority levels from different bot formats and handles rate limits.
 ---

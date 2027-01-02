@@ -14,6 +14,7 @@ sedi() { sed -i.bak "$@" && rm -f "${@: -1}.bak"; }   # GNU and BSD sed differ o
 export PR_REVIEW_LOOP_MODELS=/nonexistent   # no real ~/.config/pr-review-loop/models.json
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PI_REVIEW="$SCRIPT_DIR/../scripts/pi-review.sh"
+export TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"   # the fakes see real paths, also where TMPDIR is a link
 T="$(mktemp -d)"; trap 'rm -rf -- "$T"' EXIT
 PASSED=0; FAILED=0
 ok(){ PASSED=$((PASSED+1)); echo "  PASS: $1"; }
@@ -491,7 +492,7 @@ cp "$(sed -n 's/.*Read \([^ ]*\) and do.*/\1/p' <<<"$*" | head -1)" "$D/agy.prom
 cat "$D/agy.err" >&2 2>/dev/null; cat "$D/agy.says"; exit "$(cat "$D/agy.rc")"
 AGY
 chmod +x "$T/bin/agy"
-agy_says(){ printf '%s\n' "$1" > "$T/agy.says"; echo "${2:-0}" > "$T/agy.rc"; printf '%s\n' "${3:-}" > "$T/agy.err"; rm -f "$T/agy.log" "$T/cache/exhausted/"agy-*; }
+agy_says(){ printf '%s\n' "$1" > "$T/agy.says"; echo "${2:-0}" > "$T/agy.rc"; printf '%b\n' "${3:-}" > "$T/agy.err"; rm -f "$T/agy.log" "$T/cache/exhausted/"agy-*; }
 finding(){ jq -nc --arg s "$1" --arg f "$2" '{status: "SUCCESS", structured_output: {findings: [{severity: $s, file: $f, line: 1, title: "t", body: "b"}]},
     usage: {input_tokens: 10, output_tokens: 5, cache_read_tokens: 100}}'; }
 conf(){ mkdir -p "$REPO/.reviewers"; printf '{"disabled": ["code-reviewer", "silent-failure-hunter", "pr-test-analyzer", "comment-analyzer", "type-design-analyzer", "code-simplifier"], "pi": %s}\n' "$1" > "$REPO/.reviewers/config.json"; }
@@ -534,11 +535,21 @@ done <<SAYS
 3 |0|{"status": "CANCELED", "structured_output": {"findings": []}}
 3 |124|$(finding P2 src/a.py)
 3 |124||service unavailable
+3 |124|{"status": "ERROR", "error": "service unavailable"}
+3 |1||selected model x\nview_file: a.py not found\npanic
+3 |1|{"status": "ERROR", "error": "FileNotFoundError: src/x.py"}
+3 |1|{"status": "ERROR", "error": "could not reconnect to the tool"}
+0 $NEON|0|{"status": "SUCCESS", "denied_actions": [{"action": "command"}], "structured_output": {"findings": [], "reopens": [{"comment_id": 5, "reason": "r"}]}}
 0 zai/glm-5.1|1||not authenticated
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "You are not logged in"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "dial tcp: lookup example.invalid: no such host"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "HTTP 429 Too Many Requests"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "RATE_LIMIT_EXCEEDED"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "Sign in required"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "No capacity available"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "This feature is not available in your location."}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "connect ECONNREFUSED 127.0.0.1:1"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "connection reset by peer"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "RESOURCE_EXHAUSTED: weekly limit reached", "structured_output": {"findings": []}}
 3 |1|{"status": "ERROR", "error": "context window exceeded at line 429"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "authentication failed or timed out"}
@@ -547,6 +558,10 @@ done <<SAYS
 SAYS
 [[ -e "$T/cache/exhausted/agy-gemini" ]] && ok "a used-up quota marks Gemini's share of agy" || bad "no marker"
 [[ "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl" | jq -r .engine)" == pi ]] && ok "after agy, a Pi report's marker names pi" || bad "$(tail -1 "$T/dream/markers/pr-review-loop.jsonl")"
+for e in "HTTP 429" "Too many requests" "Out of AI credits"; do
+    agy_says "{\"status\": \"ERROR\", \"error\": \"$e\"}" 1; run claude-agent
+    [[ "$RC" -eq 0 && -e "$T/cache/exhausted/agy-gemini" ]] && ok "'$e' rests the plan" || bad "rc=$RC after '$e'"
+done
 agy_says '{"status": "ERROR", "error": "authentication failed"}' 1; run claude-agent
 [[ -z "$(ls "$T/cache/exhausted/" | grep '^agy-')" ]] && ok "a failed login marks no plan as used up" || bad "$(ls "$T/cache/exhausted/")"
 conf '{"antigravity": true, "agents": {"claude-agent": ["agy/claude-x", "claude"]}}'
