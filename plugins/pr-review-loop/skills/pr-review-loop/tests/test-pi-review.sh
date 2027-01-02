@@ -536,6 +536,7 @@ done <<SAYS
 3 |124|$(finding P2 src/a.py)
 3 |124||service unavailable
 3 |124|{"status": "ERROR", "error": "service unavailable"}
+3 |137||service unavailable
 3 |1||selected model x\nview_file: a.py not found\npanic
 3 |1|{"status": "ERROR", "error": "FileNotFoundError: src/x.py"}
 3 |1|{"status": "ERROR", "error": "could not reconnect to the tool"}
@@ -550,6 +551,8 @@ done <<SAYS
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "This feature is not available in your location."}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "connect ECONNREFUSED 127.0.0.1:1"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "connection reset by peer"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "getaddrinfo ENOTFOUND example.invalid"}
+0 zai/glm-5.1|1|{"status": "ERROR", "error": "connect ETIMEDOUT"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "RESOURCE_EXHAUSTED: weekly limit reached", "structured_output": {"findings": []}}
 3 |1|{"status": "ERROR", "error": "context window exceeded at line 429"}
 0 zai/glm-5.1|1|{"status": "ERROR", "error": "authentication failed or timed out"}
